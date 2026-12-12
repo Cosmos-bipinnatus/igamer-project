@@ -51,31 +51,62 @@ function applyFilters() {
   renderGameGrid(filteredGames);
 }
 
+function formatCardSummary(text, maxLen = 48) {
+  const trimmed = String(text || '').trim();
+  if (trimmed.length <= maxLen) return trimmed;
+  return trimmed.slice(0, maxLen).replace(/[，、。！？；：,.!?;:\s]+$/, '') + '...';
+}
+
+function resetAllFilters() {
+  currentCategory = '全部';
+  const input = document.getElementById('searchInput');
+  input.value = '';
+  document.getElementById('clearSearchBtn').classList.add('hidden');
+  document.getElementById('searchDropdown').classList.add('hidden');
+  document.getElementById('sectionTitle').textContent = '精選推薦遊戲';
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    const onclickAttr = btn.getAttribute('onclick') || '';
+    btn.classList.toggle('active', onclickAttr.includes("'全部'"));
+  });
+  applyFilters();
+}
+
 function renderGameGrid(games) {
   const grid = document.getElementById('gameGrid');
   if (games.length === 0) {
-    grid.innerHTML = `<p style="color:#9ca3af;">找不到符合條件的遊戲，請嘗試其他關鍵字。</p>`;
+    grid.innerHTML = `
+      <div class="empty-state">
+        <p>找不到符合條件的遊戲，請嘗試其他關鍵字或重設篩選條件。</p>
+        <button type="button" class="btn-outline" onclick="resetAllFilters()">顯示全部遊戲</button>
+      </div>
+    `;
     return;
   }
 
   grid.innerHTML = games.map(g => {
     const rateClass = g.rating_level === 18 ? 'rate-18' : (g.rating_level === 12 ? 'rate-12' : 'rate-6');
+    const previewBadge = g.game_url ? '' : '<span class="preview-badge">展示頁・尚未開放遊玩</span>';
+    const launchLabel = g.game_url ? '立即玩' : '查看展示';
+    const summary = escapeHtml(formatCardSummary(g.description));
     return `
       <article class="game-card">
         <div class="card-cover" style="background: ${g.cover_gradient}">
-          <span class="rating-badge ${rateClass}">${g.rating_label}</span>
+          <div class="card-cover-badges">
+            ${previewBadge}
+            <span class="rating-badge ${rateClass}">${g.rating_label}</span>
+          </div>
           <div style="font-size:20px; text-shadow:0 2px 6px rgba(0,0,0,0.6);">${g.title}</div>
         </div>
         <div class="card-body">
           <div>
             <div style="font-size:12px; color:#38bdf8; margin-bottom:4px;">${g.category} ・ ${g.players}</div>
-            <p style="font-size:13px; color:#9ca3af; margin-bottom:14px;">${g.description.substring(0, 48)}...</p>
+            <p style="font-size:13px; color:#9ca3af; margin-bottom:14px;">${summary}</p>
           </div>
           <div style="display:flex; justify-content:space-between; align-items:center;">
             <span style="font-weight:bold; color:#fbbf24;">★ ${g.score}</span>
             <div style="display:flex; gap:8px;">
               <button class="btn-outline" style="padding:6px 12px; font-size:13px;" onclick="openGameDetail(${g.id})">詳情說明</button>
-              <button class="btn-primary" style="padding:6px 14px; font-size:13px;" onclick="initiateGameLaunch(${g.id})">立即玩</button>
+              <button class="btn-primary" style="padding:6px 14px; font-size:13px;" onclick="initiateGameLaunch(${g.id})">${launchLabel}</button>
             </div>
           </div>
         </div>
@@ -157,6 +188,8 @@ function renderGameDetail(gameId) {
 
   const rateClass = selectedGame.rating_level === 18 ? 'rate-18' : (selectedGame.rating_level === 12 ? 'rate-12' : 'rate-6');
   const controlsHTML = renderVisualControls(selectedGame.controls_type);
+  const previewChip = selectedGame.game_url ? '' : '<span class="tag-chip preview-chip">🚧 展示頁・尚未開放遊玩</span>';
+  const launchText = selectedGame.game_url ? '▶ 開始遊戲 (含分級提示)' : '👁️ 檢視展示畫面 (含分級提示)';
 
   const detailSection = document.getElementById('detailView');
   detailSection.innerHTML = `
@@ -165,14 +198,15 @@ function renderGameDetail(gameId) {
       <div class="detail-hero">
         <div class="detail-cover" style="background: ${selectedGame.cover_gradient}">${selectedGame.title}</div>
         <div>
-          <div style="display:flex; gap:10px; align-items:center; margin-bottom:10px;">
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px;">
             <span class="rating-badge ${rateClass}">${selectedGame.rating_label}</span>
             <span class="tag-chip">👥 ${selectedGame.players}</span>
             <span class="tag-chip">📂 ${selectedGame.category}</span>
+            ${previewChip}
           </div>
           <h2>${selectedGame.title} <small style="color:#9ca3af; font-weight:normal;">(${selectedGame.en_title})</small></h2>
           <p style="color:#d1d5db; margin: 12px 0 20px; max-width:650px;">${selectedGame.description}</p>
-          <button class="btn-primary" style="font-size:16px; padding:12px 28px;" onclick="initiateGameLaunch(${selectedGame.id})">▶ 開始遊戲 (含分級提示)</button>
+          <button class="btn-primary" style="font-size:16px; padding:12px 28px;" onclick="initiateGameLaunch(${selectedGame.id})">${launchText}</button>
         </div>
       </div>
 
@@ -215,6 +249,25 @@ function renderVisualControls(type) {
       </div>
     `;
   }
+  if (type === 'PUZZLE_SLIDE') {
+    return `
+      <div class="controls-grid">
+        <div class="control-card">
+          <h4>⌨️ 方向鍵 / WASD 滑動合併</h4>
+          <div class="kbd-group">
+            <div class="kbd-row"><div class="kbd-key">↑</div></div>
+            <div class="kbd-row"><div class="kbd-key">←</div><div class="kbd-key">↓</div><div class="kbd-key">→</div></div>
+          </div>
+          <p style="font-size:13px; color:#9ca3af;">使用方向鍵或 WASD 將相同數字方塊往同方向滑動合併</p>
+        </div>
+        <div class="control-card">
+          <h4>🖱️ 畫面按鈕輔助操作</h4>
+          <div style="font-size:42px; margin:16px 0;">🖱️</div>
+          <p style="font-size:13px; color:#9ca3af;">也可直接點擊遊戲畫面下方的 ▲ ◀ ▼ ▶ 方向按鈕操作</p>
+        </div>
+      </div>
+    `;
+  }
   return `
     <div class="controls-grid">
       <div class="control-card">
@@ -243,14 +296,24 @@ function initiateGameLaunch(gameId) {
   const dialog = document.getElementById('ratingDialog');
   const badgeHeader = document.getElementById('ratingBadgeHeader');
   const verifyBox = document.getElementById('ageVerifySection');
+  const verifyMsg = document.getElementById('ageVerifyMessage');
   const errorText = document.getElementById('ageVerifyError');
+  const confirmBtn = document.getElementById('confirmPlayBtn');
+
   errorText.textContent = '';
+  verifyMsg.textContent = '';
+  verifyBox.classList.remove('verified');
+  confirmBtn.disabled = false;
+
   badgeHeader.className = 'rating-header ' + (game.rating_level === 18 ? 'rate-18' : (game.rating_level === 12 ? 'rate-12' : 'rate-6'));
-  badgeHeader.textContent = `【遊戲分級告知】本遊戲為「${game.rating_label}」`;
+  badgeHeader.innerHTML = `【遊戲分級告知】本遊戲為<span class="rating-label-nowrap">「${escapeHtml(game.rating_label)}」</span>`;
   document.getElementById('ratingGameTitle').textContent = game.title;
   document.getElementById('ratingDescText').textContent = game.rating_desc;
-  verifyBox.classList.toggle('hidden', game.rating_level < 12);
-  document.getElementById('confirmPlayBtn').onclick = async () => {
+
+  const needsAgeGate = game.rating_level >= 12;
+  const actionLabel = game.game_url ? '我已了解分級規範，開始遊戲' : '我已了解分級規範，檢視展示';
+
+  const submitAccessCheck = async () => {
     UITracker.track('button_click','confirm_play',{game_id:game.id});
     try {
       const response = await fetch(`/api/games/${game.id}/access/`, {credentials: 'same-origin'});
@@ -267,6 +330,33 @@ function initiateGameLaunch(gameId) {
       verifyBox.classList.remove('hidden');
     }
   };
+
+  if (needsAgeGate && !currentUser) {
+    verifyBox.classList.remove('hidden');
+    verifyMsg.textContent = '⚠️ 此遊戲需要先登入，且會員登記年齡須符合分級要求。';
+    confirmBtn.textContent = '前往登入 / 註冊';
+    confirmBtn.onclick = () => {
+      dialog.close();
+      openAuthModal('login');
+    };
+  } else if (needsAgeGate && currentUser.age < game.rating_level) {
+    verifyBox.classList.remove('hidden');
+    verifyMsg.textContent = `⚠️ 您目前登記年齡為 ${currentUser.age} 歲，未達本遊戲 ${game.rating_level} 歲分級要求。`;
+    confirmBtn.textContent = '年齡未達標準';
+    confirmBtn.disabled = true;
+    confirmBtn.onclick = null;
+  } else if (needsAgeGate) {
+    verifyBox.classList.remove('hidden');
+    verifyBox.classList.add('verified');
+    verifyMsg.textContent = `✅ 已驗證登入會員年齡（${currentUser.age} 歲）符合本遊戲分級規範。`;
+    confirmBtn.textContent = actionLabel;
+    confirmBtn.onclick = submitAccessCheck;
+  } else {
+    verifyBox.classList.add('hidden');
+    confirmBtn.textContent = actionLabel;
+    confirmBtn.onclick = submitAccessCheck;
+  }
+
   dialog.showModal();
 }
 
@@ -278,29 +368,34 @@ function closeRatingModal() {
 function launchActiveGameplay(game) {
   const rateClass = game.rating_level === 18 ? 'rate-18' : (game.rating_level === 12 ? 'rate-12' : 'rate-6');
   const playSection = document.getElementById('playView');
+  const isPlayable = Boolean(game.game_url);
 
-  const gameViewportHTML = game.game_url
+  const gameViewportHTML = isPlayable
     ? `<iframe id="gameIframe" src="${game.game_url}" style="width:100%; height:500px; border:2px solid #38bdf8; border-radius:16px; background:#000;" allowfullscreen></iframe>`
     : `<div style="height:440px; border-radius:16px; background:${game.cover_gradient}; display:flex; flex-direction:column; align-items:center; justify-content:center; border:2px solid #38bdf8;">
          <div style="background:rgba(15,20,28,0.88); padding:28px 40px; border-radius:16px; text-align:center;">
-           <h2 style="margin-bottom:8px;">🎮 ${game.title} — 劇院沉浸模式啟動中</h2>
+           <h2 style="margin-bottom:8px;">🎮 ${game.title} — 展示預覽畫面</h2>
            <p style="color:#9ca3af;">此遊戲目前只有介紹畫面，尚未提供可遊玩的 HTML5 內容</p>
          </div>
        </div>`;
+
+  const actionControlsHTML = isPlayable
+    ? `<button class="btn-outline" onclick="reloadGameIframe()">↻ 重新開始</button>
+       <button class="btn-outline" onclick="toggleFullscreenGame()">⛶ 全螢幕</button>
+       <button class="btn-outline" onclick="openGameDetail(${game.id})">✕ 離開遊戲</button>`
+    : `<button class="btn-outline" onclick="openGameDetail(${game.id})">✕ 返回詳情</button>`;
 
   playSection.innerHTML = `
     <div class="detail-container">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
         <div>
-          <span style="color:#9ca3af;">正在遊玩：</span>
+          <span style="color:#9ca3af;">${isPlayable ? '正在遊玩：' : '展示預覽：'}</span>
           <strong style="font-size:20px;">${game.title}</strong>
           <span style="margin-left:12px; font-size:13px; color:#38bdf8;">(${game.players})</span>
         </div>
         <div style="display:flex; gap:10px; align-items:center;">
           <span class="rating-badge ${rateClass}">常駐分級標示：${game.rating_label}</span>
-          <button class="btn-outline" onclick="reloadGameIframe()">↻ 重新開始</button>
-          <button class="btn-outline" onclick="toggleFullscreenGame()">⛶ 全螢幕</button>
-          <button class="btn-outline" onclick="openGameDetail(${game.id})">✕ 離開遊戲</button>
+          ${actionControlsHTML}
         </div>
       </div>
       ${gameViewportHTML}
@@ -356,9 +451,13 @@ function switchAuthTab(mode) {
   document.getElementById('tabRegister').classList.toggle('active', mode === 'register');
   document.getElementById('emailGroup').classList.toggle('hidden', mode === 'login');
   document.getElementById('birthdateGroup').classList.toggle('hidden', mode === 'login');
+  document.getElementById('passwordHint').classList.toggle('hidden', mode === 'login');
+  document.getElementById('authPassword').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
   document.getElementById('authModalTitle').textContent = mode === 'login' ? '會員登入' : '免費會員註冊';
   document.getElementById('authSubmitBtn').textContent = mode === 'login' ? '登入系統' : '立即註冊';
-  document.getElementById('authFeedback').textContent = '';
+  const feedback = document.getElementById('authFeedback');
+  feedback.textContent = '';
+  feedback.className = 'feedback-msg';
 }
 function getCsrfToken() {
   return (document.cookie.match(/(?:^|; )csrftoken=([^;]*)/) || [])[1] || '';
@@ -382,9 +481,12 @@ async function handleAuthSubmit(e) {
   const feedback = document.getElementById('authFeedback');
   if (!username || !password || (authMode==='register' && (!email || !birthdate))) {
     UITracker.track('form_invalid','auth_form',{field:'auth',mode:authMode});
-    feedback.textContent='請填寫必要欄位'; return;
+    feedback.className = 'feedback-msg error';
+    feedback.textContent = '請填寫必要欄位';
+    return;
   }
   UITracker.track('form_validated','auth_form',{field:'auth',mode:authMode});
+  feedback.className = 'feedback-msg info';
   feedback.textContent = '處理中...';
   const btn = document.getElementById('authSubmitBtn');
   btn.disabled = true;
@@ -394,6 +496,7 @@ async function handleAuthSubmit(e) {
     updateUserUI();
     closeAuthModal();
   } catch (err) {
+    feedback.className = 'feedback-msg error';
     feedback.textContent = err.message;
   } finally {
     btn.disabled = false;

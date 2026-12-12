@@ -60,6 +60,11 @@ body {
   margin-left: 10px;
   outline: none;
 }
+.search-box input[type="search"]::-webkit-search-cancel-button,
+.search-box input[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
 .clear-btn, .close-btn { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 16px; }
 .search-dropdown {
   position: absolute;
@@ -143,6 +148,16 @@ body {
 }
 
 .game-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 24px; }
+.empty-state {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 40px 20px;
+  background: var(--bg-surface);
+  border: 1px dashed var(--border-color);
+  border-radius: 14px;
+  color: var(--text-muted);
+}
+.empty-state p { margin-bottom: 14px; font-size: 15px; }
 .game-card {
   background: var(--bg-card);
   border: 1px solid var(--border-color);
@@ -162,6 +177,27 @@ body {
   font-weight: bold;
 }
 .card-body { padding: 16px; flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
+.card-cover-badges {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 6px;
+}
+.card-cover-badges .rating-badge { margin-left: auto; }
+.preview-badge {
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(15, 20, 28, 0.82);
+  color: #fde68a;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+}
+.preview-chip {
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.5);
+  cursor: default;
+}
 .rating-badge {
   align-self: flex-end;
   padding: 4px 10px;
@@ -222,6 +258,7 @@ body {
   cursor: pointer;
 }
 .btn-primary:hover { background: var(--primary-hover); color: #fff; }
+.btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
 .btn-outline {
   background: transparent;
   color: var(--text-main);
@@ -250,12 +287,17 @@ body {
 .form-group { margin-bottom: 14px; }
 .form-group label { display: block; font-size: 13px; margin-bottom: 6px; color: var(--text-muted); }
 .form-group input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-dark); color: #fff; }
-.rating-header { padding: 16px; border-radius: 12px; font-size: 20px; font-weight: bold; text-align: center; margin-bottom: 16px; color: #fff; }
+.form-hint { display: block; font-size: 12px; color: var(--text-muted); margin-top: 5px; }
+.rating-header { padding: 16px; border-radius: 12px; font-size: 17px; font-weight: bold; text-align: center; margin-bottom: 16px; color: #fff; }
+.rating-label-nowrap { white-space: nowrap; }
 .age-verify-box { background: rgba(239, 68, 68, 0.12); border: 1px solid var(--rating-18); padding: 14px; border-radius: 10px; margin: 14px 0; }
+.age-verify-box.verified { background: rgba(16, 185, 129, 0.12); border-color: var(--rating-6); color: #a7f3d0; }
 .age-verify-box input { width: 100%; padding: 8px; margin-top: 8px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-dark); color: #fff; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px; }
 .error-text { color: #f87171; display: block; margin-top: 6px; }
 .feedback-msg { font-size: 13px; margin-top: 6px; }
+.feedback-msg.error { color: #fca5a5; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.5); border-radius: 8px; padding: 8px 10px; font-weight: 600; }
+.feedback-msg.info { color: #7dd3fc; }
 /* Homework 2: controls use the existing dark UI palette. */
 .analytics-panel{border:1px solid #334155;background:#18212d;border-radius:14px;padding:16px;margin:0 0 20px;color:#e5e7eb;}
 #feedbackPanel{margin-top:24px;}

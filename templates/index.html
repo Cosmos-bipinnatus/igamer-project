@@ -118,22 +118,23 @@
       </div>
       <form id="authForm" onsubmit="handleAuthSubmit(event)">
         <div class="form-group">
-          <label>使用者帳號</label>
-          <input type="text" id="authUsername" required placeholder="請輸入帳號名稱" />
+          <label for="authUsername">使用者帳號</label>
+          <input type="text" id="authUsername" required placeholder="請輸入帳號名稱" autocomplete="username" />
         </div>
         <div class="form-group" id="emailGroup">
-          <label>電子信箱 (Email)</label>
-          <input type="email" id="authEmail" placeholder="example@mail.com" />
+          <label for="authEmail">電子信箱 (Email)</label>
+          <input type="email" id="authEmail" placeholder="example@mail.com" autocomplete="email" />
         </div>
         <div class="form-group">
-          <label>登入密碼</label>
-          <input type="password" id="authPassword" required placeholder="請輸入密碼" />
+          <label for="authPassword">登入密碼</label>
+          <input type="password" id="authPassword" required placeholder="請輸入密碼" autocomplete="new-password" />
+          <small id="passwordHint" class="form-hint">密碼至少 8 碼，不可過於常見、純數字或與帳號相似。</small>
         </div>
         <div class="form-group" id="birthdateGroup">
-          <label>出生年月日 (用於遊戲分級年齡檢核)</label>
+          <label for="authBirthdate">出生年月日 (用於遊戲分級年齡檢核)</label>
           <input type="date" id="authBirthdate" />
         </div>
-        <p id="authFeedback" class="feedback-msg"></p>
+        <p id="authFeedback" class="feedback-msg" role="alert"></p>
         <button type="submit" class="btn-primary full-width" id="authSubmitBtn">立即註冊</button>
       </form>
     </div>
@@ -148,7 +149,7 @@
 
       <!-- 針對需年齡驗證或家長 PIN 碼之區塊 -->
       <div id="ageVerifySection" class="age-verify-box hidden">
-        <label>⚠️ 此遊戲需要先登入，且會員登記年齡須符合分級要求。</label>
+        <label id="ageVerifyMessage">⚠️ 此遊戲需要先登入，且會員登記年齡須符合分級要求。</label>
 
         <small id="ageVerifyError" class="error-text"></small>
       </div>

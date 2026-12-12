@@ -68,7 +68,7 @@ DEFAULT_GAMES = [{'id': 1,
   'players': '單人挑戰',
   'tags': '數字拼圖,經典,休閒,邏輯',
   'description': '控制方塊滑動合併，將相同數字的方塊合併成更大的數字，挑戰你的邏輯思維與策略能力，目標是達到 2048！',
-  'controls_type': 'SINGLE_WASD',
+  'controls_type': 'PUZZLE_SLIDE',
   'cover_gradient': 'linear-gradient(135deg, #10b981, #047857)',
   'game_file': '2048.html'}]
 
