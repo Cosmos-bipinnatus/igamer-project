@@ -4,7 +4,7 @@
   const fresh = () => ({enabled:false, session_id:'', seq:0, phase:'peer_test', events:[], pending:[]});
   let state = fresh();
   try { const saved = JSON.parse(sessionStorage.getItem(KEY)); if (saved && Array.isArray(saved.events) && Array.isArray(saved.pending)) state = saved; } catch (_) {}
-  let visibleStart = null, sending = false, searchTimer;
+  let visibleStart = null, sending = false, searchTimer, authInvalidTimer;
   const page = () => window.IGAMER_PAGE || 'home';
   const uuid = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
   const csrf = () => decodeURIComponent((document.cookie.match(/(?:^|; )csrftoken=([^;]*)/) || [])[1] || '');
@@ -19,9 +19,13 @@
   }
   async function sendEvent(event) {
     const response = await fetch('/api/events/', {method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':csrf()},body:JSON.stringify(event),keepalive:true});
+    if (response.status === 400 || response.status === 409) {
+      return {drop: true, status: response.status};
+    }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const result = await response.json();
     if (!result.success || result.event_id !== event.event_id) throw new Error('API 未確認事件');
+    return {drop: false};
   }
   async function flush() {
     if (sending || !state.pending.length) return;
@@ -29,7 +33,10 @@
     try {
       while (state.pending.length) {
         const event=state.pending[0];
-        await sendEvent(event);
+        const res = await sendEvent(event);
+        if (res && res.drop) {
+          console.warn('[UITracker] 捨棄不可重試事件', res.status, event.event_id);
+        }
         state.pending=state.pending.filter(e=>e.event_id!==event.event_id); save(); status();
       }
     } catch (_) {status('尚有未確認事件，連線恢復後會重試。');}
@@ -60,9 +67,9 @@
     settle('export');begin();const url=URL.createObjectURL(new Blob([JSON.stringify(state.events,null,2)],{type:'application/json'}));
     const link=document.createElement('a');link.href=url;link.download='igamer-events.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
-  window.UITracker={start,stop,isEnabled:()=>state.enabled,track,read:()=>JSON.parse(JSON.stringify(state.events)),reset,exportJSON};
+  window.UITracker={start,stop,isEnabled:()=>state.enabled,getPhase:()=>state.enabled?state.phase:'',track,read:()=>JSON.parse(JSON.stringify(state.events)),reset,exportJSON};
   document.addEventListener('visibilitychange',()=>{if(document.hidden) settle('hidden'); else {begin();flush();}});
-  window.addEventListener('pagehide',()=>{const event=settle('pagehide');if(event) sendEvent(event).catch(()=>{});});
+  window.addEventListener('pagehide',()=>{settle('pagehide');});
   window.addEventListener('pageshow',e=>{if(e.persisted && state.enabled){pageView();begin();flush();}});
   window.addEventListener('online',flush);
   setInterval(flush,10000);
@@ -72,9 +79,20 @@
     document.getElementById('trackReset').onclick=()=>{if(confirm('清除本機歷史？雲端資料不會刪除。'))reset();};
     document.getElementById('trackExport').onclick=exportJSON;
     document.getElementById('trackRead').onclick=()=>{const out=document.getElementById('trackRecords');out.hidden=!out.hidden;out.textContent=JSON.stringify(state.events,null,2);};
-    document.getElementById('searchInput').addEventListener('input',()=>{clearTimeout(searchTimer);if(state.enabled)searchTimer=setTimeout(()=>track('search','game_search',{keyword_length:document.getElementById('searchInput').value.trim().length,result_count:filteredGames.length}),500);});
+    document.getElementById('searchInput').addEventListener('input',()=>{
+      clearTimeout(searchTimer);
+      if(state.enabled){
+        searchTimer=setTimeout(()=>{
+          const len = document.getElementById('searchInput').value.trim().length;
+          if (len > 0) track('search','game_search',{keyword_length:len,result_count:filteredGames.length});
+        },500);
+      }
+    });
     document.getElementById('sortSelect').addEventListener('change',e=>track('filter_change','game_sort',{sort:e.target.value,result_count:filteredGames.length}));
-    document.getElementById('authForm').addEventListener('invalid',()=>track('form_invalid','auth_form',{field:'auth'}),true);
+    document.getElementById('authForm').addEventListener('invalid',()=>{
+      clearTimeout(authInvalidTimer);
+      authInvalidTimer=setTimeout(()=>track('form_invalid','auth_form',{field:'auth'}),50);
+    },true);
     if(state.enabled){pageView();begin();} status();flush();
   });
 })();

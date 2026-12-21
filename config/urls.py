@@ -1,8 +1,11 @@
 from django.contrib import admin
 from django.urls import path
-from games import views, analytics
+from games import views, analytics, admin_agent_views
 urlpatterns = [
     path('admin/dashboard/', analytics.dashboard, name='analytics_dashboard'),
+    path('admin/dashboard/export/feedback/', analytics.export_feedback_csv, name='analytics_export_feedback_csv'),
+    path('admin/api/agent/nav/', admin_agent_views.agent_nav_api, name='admin_agent_nav'),
+    path('admin/api/agent/analyze/', admin_agent_views.agent_analyze_api, name='admin_agent_analyze'),
     path('api/events/', analytics.receive_event, name='receive_event'),
     path('api/feedback/', analytics.receive_feedback, name='receive_feedback'),
     path('admin/', admin.site.urls),

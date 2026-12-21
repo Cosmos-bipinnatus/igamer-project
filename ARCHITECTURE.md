@@ -18,7 +18,7 @@
 | **應用伺服器** | Gunicorn (`config.wsgi:application`) | 部署於 Render，Runtime 為 `python-3.12.9`（[runtime.txt](runtime.txt)），建置腳本見 [build.sh](build.sh) |
 | **前台介面** | 原生 HTML5 (`<dialog>`) + CSS3 + Vanilla JS | 無前端建置工具或框架，由 [templates/index.html](templates/index.html) 承載首頁、詳情與遊玩三大視圖 |
 | **內嵌遊戲** | 獨立 HTML5 Canvas / DOM 遊戲檔 (`games_assets/`) | 透過受伺服器保護的同源 `<iframe>` 載入，與主站狀態解耦 |
-| **後台視覺化** | Chart.js 4.4.8 (CDN) + 原生 HTML Table 降級 | 見 [templates/admin/dashboard.html](templates/admin/dashboard.html) 與 [static/dashboard.js](static/dashboard.js) |
+| **後台視覺化與 Agent** | Chart.js 4.4.8 (CDN) + 原生 HTML Table 降級 + 零依賴 Gemini SSE / 離線規則 Agent | 見 [templates/admin/base_site.html](templates/admin/base_site.html)、[templates/admin/dashboard.html](templates/admin/dashboard.html)、[static/admin_shell.js](static/admin_shell.js) 與 [static/dashboard.js](static/dashboard.js) |
 
 ### 2. 系統架構圖
 
@@ -31,7 +31,7 @@ flowchart TB
         FeedbackJS["回饋模組<br/>static/feedback.js"]
         SS[("sessionStorage<br/>igamer-tracker-v2")]
         LS[("localStorage<br/>2048 最高方塊")]
-        AdminUI["後台 Dashboard<br/>admin/dashboard.html + dashboard.js + Chart.js"]
+        AdminUI["2合1 後台工作台<br/>base_site + dashboard.html + admin_shell.js + dashboard.js"]
     end
 
     subgraph Server["Django 應用層 (config/ + games/)"]
@@ -39,8 +39,13 @@ flowchart TB
         URLs["URL 路由器<br/>config/urls.py"]
         Views["核心業務視圖<br/>games/views.py"]
         Analytics["行為分析與回饋視圖<br/>games/analytics.py"]
+        AgentGW["AI Gateway & 唯讀工具<br/>ai_gateway.py + agent_tools.py"]
         Admin["Django Admin<br/>games/admin.py"]
         Assets["HTML5 遊戲靜態資源<br/>games_assets/*.html"]
+    end
+
+    subgraph External["選填外部服務"]
+        Gemini["Google Gemini REST API<br/>(streamGenerateContent?alt=sse)"]
     end
 
     subgraph Storage["資料持久層"]
@@ -53,17 +58,20 @@ flowchart TB
     Tracker <--> SS
     Tracker -->|"POST /api/events/ (keepalive)"| MW
     FeedbackJS -->|POST /api/feedback/| MW
-    AdminUI -->|GET /admin/dashboard/| MW
+    AdminUI -->|GET /admin/dashboard/<br/>POST /admin/api/agent/*| MW
     Iframe -.-> LS
 
     MW --> URLs
     URLs --> Views
     URLs --> Analytics
+    URLs --> AgentGW
     URLs --> Admin
 
     Views --> DB
     Views -->|白名單讀檔| Assets
     Analytics --> DB
+    AgentGW -->|唯讀 ORM 查完即關| DB
+    AgentGW -.->|"選填 Key (x-goog-api-key)"| Gemini
     Admin --> DB
 ```
 
@@ -71,20 +79,24 @@ flowchart TB
 
 * **專案設定與路由 (`config/`)**
   * [config/settings.py](config/settings.py)：讀取 `.env`、切換 `DEBUG`（Render 環境預設 `false`）、強制正式環境檢查 `SECRET_KEY`、設定 WhiteNoise、`dj_database_url`、Django 密碼驗證器、`Asia/Taipei` 時區，以及正式環境的 `SESSION_COOKIE_SECURE` / `CSRF_COOKIE_SECURE`。
-  * [config/urls.py](config/urls.py)：定義 13 條路由，涵蓋頁面視圖、遊戲查詢與權限 API、會員認證 API、行為事件與回饋 API、Django Admin 與統計 Dashboard。
+  * [config/urls.py](config/urls.py)：定義 15 條路由，涵蓋頁面視圖、遊戲查詢與權限 API、會員認證 API、行為事件與回饋 API、Django Admin、統計 Dashboard 與雙層級後台 Agent API。
 * **後端核心應用 (`games/`)**
   * [games/models.py](games/models.py)：定義 `Game`、`Profile`、`UIEvent`、`Feedback` 四個資料模型。
   * [games/views.py](games/views.py)：實作 Shell 頁面水合 `shell()`、年齡計算與三層分級檢查 `allowed()`、同源遊戲框架 `game_frame()`、遊戲篩選 API `api_games()`，以及註冊/登入/登出 API。
-  * [games/analytics.py](games/analytics.py)：實作行為事件接收與欄位白名單驗證 `receive_event()`、回饋接收 `receive_feedback()`，以及管理員統計儀表板 `dashboard()`。
-  * [games/admin.py](games/admin.py)：`Game` 與 `Profile` 開放完整後台管理；`UIEvent` 與 `Feedback` 繼承 `ReadOnlyAdmin`，全面停用新增、修改、刪除權限以確保稽核數據不被篡改。
+  * [games/analytics.py](games/analytics.py)：實作行為事件接收與欄位白名單驗證 `receive_event()`、回饋接收 `receive_feedback()`，以及調用共用查詢層的 `dashboard()`。
+  * [games/analytics_queries.py](games/analytics_queries.py)：實作零 SQL 共用 ORM 聚合、KPI、6 組圖表數據、PII 遮罩（`mask_pii()`）與脫敏脈絡快照。
+  * [games/agent_tools.py](games/agent_tools.py)：實作雙層級 Agent 唯讀工具介面、`ScopeEnforcer` 視圖範圍鎖定與站內安全導覽白名單。
+  * [games/ai_gateway.py](games/ai_gateway.py)：以 Python 標準庫 `urllib.request` 實作零依賴 Google Gemini SSE Function Calling 迴圈（保留 `thoughtSignature`、20 秒牆鐘預算、`BoundedSemaphore(1)` 非阻塞保護）與 `LocalRuleAgentProvider` 離線規則降級引擎。
+  * [games/admin_agent_views.py](games/admin_agent_views.py)：提供 `@staff_api_required` 防護的 `POST /admin/api/agent/nav/` 與 `POST /admin/api/agent/analyze/`（SSE / JSON 雙模式）。
+  * [games/admin.py](games/admin.py)：`Game` 與 `Profile` 開放完整後台管理（含封面預覽、分級／可遊玩徽章與實歲資格）；`UIEvent` 與 `Feedback` 繼承 `ReadOnlyAdmin`，全面停用新增、修改、刪除權限以確保稽核數據不被篡改。
   * [games/management/commands/seed_games.py](games/management/commands/seed_games.py)：以 `Game.objects.get_or_create(pk=pk)` 冪等寫入 5 款預設遊戲（其中 3 款可玩、2 款為展示頁），不會覆蓋 Admin 後台既有編輯。
-  * [games/tests.py](games/tests.py)：包含期中核心功能測試（`SiteTests`）與作業二遙測／回饋／Dashboard 測試（`AnalyticsTests`），共 10 個測試案例。
+  * [games/tests.py](games/tests.py)：包含期中核心功能測試（`SiteTests`）、作業二遙測／回饋／Dashboard 測試（`AnalyticsTests`）與後台 2合1 殼層／雙層級 Agent／Mock Gemini SSE 測試（`AdminAgentAndShellTests`），共 18 個測試案例。
 * **前台模板與腳本 (`templates/`, `static/`)**
   * [templates/index.html](templates/index.html)：單一頁面殼層，承載 `#homeView`、`#detailView`、`#playView`、追蹤控制面板 `#trackingPanel`、意見回饋表單 `#feedbackPanel`，以及 `#authDialog`、`#ratingDialog` 兩個 HTML5 `<dialog>` 彈窗，並透過 `json_script` 注入 `games-data` 與 `viewer-data`。
   * [static/main.js](static/main.js)：主業務邏輯（客戶端搜尋/分類/排序/聯想下拉、詳情頁視覺化操作鍵盤指南、分級彈窗分流、iframe 劇院控制、會員認證與 CSRF 封裝 `postJson`）。
   * [static/tracker.js](static/tracker.js)：自包含 IIFE 模組，暴露全域 `window.UITracker`，負責 opt-in 事件收集、可見停留時間分段計算、離線重試佇列與 JSON 匯出。
   * [static/feedback.js](static/feedback.js)：處理 `#siteFeedbackForm` 驗證、提交 `/api/feedback/` 與相關追蹤埋點（依賴 `main.js` 的 `postJson` 與 `tracker.js` 的 `UITracker`）。
-  * [templates/admin/index.html](templates/admin/index.html)、[templates/admin/dashboard.html](templates/admin/dashboard.html)、[static/dashboard.js](static/dashboard.js)、[static/dashboard.css](static/dashboard.css)：提供 Admin 首頁分析入口與五張圖表的渲染和數值表格降級顯示。
+  * [templates/admin/base_site.html](templates/admin/base_site.html)、[templates/admin/includes/ig_sidebar.html](templates/admin/includes/ig_sidebar.html)、[templates/admin/index.html](templates/admin/index.html)、[templates/admin/login.html](templates/admin/login.html)、[templates/admin/change_list.html](templates/admin/change_list.html)、[templates/admin/dashboard.html](templates/admin/dashboard.html)、[static/admin_shell.css](static/admin_shell.css)、[static/admin_shell.js](static/admin_shell.js)、[static/dashboard.css](static/dashboard.css)、[static/dashboard.js](static/dashboard.js)：構成 2合1 統一後台殼層（S1 側欄＋Portal Hint＋Top Bar Agent 1）與 L2 左右互換分析工作台（6 張 Chart.js 圖表、全數值表降級、Agentic 空白骨架引擎與選填 Gemini SSE 串流）。
 * **內嵌 HTML5 遊戲資源 (`games_assets/`)**
   * [games_assets/2048.html](games_assets/2048.html)、[games_assets/ice_and_fire.html](games_assets/ice_and_fire.html)、[games_assets/rolling_ball.html](games_assets/rolling_ball.html)：各自獨立運行的單頁 HTML5 遊戲。
 
@@ -221,15 +233,14 @@ sequenceDiagram
 2. [static/feedback.js](static/feedback.js) 驗證欄位後呼叫 `postJson('/api/feedback/', {page_id, rating, comment})`。
 3. 後端寫入 `Feedback` 模型並回傳紀錄編號 `id`；若追蹤器開啟中，前端同步記錄 `form_validated` 與 `button_click (submit_feedback)`。
 
-### Workflow 6：管理員統計 Dashboard 與唯讀稽核（Week 13）
+### Workflow 6：2合1 後台殼層、統計工作台與雙層級 AI Agent 串流架構
 
-1. 管理員登入 `/admin/` 後，透過 [templates/admin/index.html](templates/admin/index.html) 入口進入 `/admin/dashboard/`（受 `@staff_member_required` 保護）。
-2. `analytics.dashboard()` 依 Query `?phase=all|peer_test|self_test` 篩選 `UIEvent`，彙整：
-   * **4 項核心 KPI**：總事件數、不重複 `session_id` 數、按讚數、倒讚數。
-   * **5 組圖表數據**：每日事件趨勢（折線圖）、事件類型排行（長條圖）、各頁面事件次數（長條圖）、各頁面 `page_duration` 平均可見秒數（長條圖）、各頁面按讚／倒讚對比（分組長條圖）。
-   * **規則式 UI/UX 分析**：自動計算操作最多頁面、平均可見區段最長頁面與整體按讚率提示。
-   * **近期 20 筆文字回饋**。
-3. 數據透過 `json_script`（`analytics-data`）交付 [static/dashboard.js](static/dashboard.js)，在繪製 Chart.js 圖表的同時**一律產生完整 HTML 數值表格**，確保 CDN 載入失敗時仍可完整檢視數據。
+1. **2合1 統一殼層與嚴格隔離**：所有已登入 staff 頁面共用 `admin/base_site.html`，隱藏原生 `#nav-sidebar` 改載入自訂 S1 可收合側欄（`#ig-admin-sidebar` 與 `<body>` Portal Tooltip）及 Top Bar Agent 1（`Ctrl+K` 全域快速導覽）；登入頁 `/admin/login/` 與彈窗 `?_popup=1` 嚴格排除殼層與腳本。
+2. **零 SQL 工作台聚合**：`analytics_queries.build_dashboard_payload(phase, time_range)` 依 `?phase=` 與 `?range=` 彙整 6 張 KPI、6 組圖表數據（新增「核心任務轉換漏斗」）、3 組脫敏脈絡快照（遊戲健康度、去識別化事件樣本、文字回饋審閱）及規則式診斷卡片。數據透過 `json_script` 交付 `dashboard.js`，預建全部 6 張 `table.chart-table`，確保 Chart.js CDN 失效時仍自動展開完整數值表。
+3. **雙層級 Agent 與空白骨架串流**：
+   * **Agent 1（Top Bar 全域導覽）**：呼叫 `POST /admin/api/agent/nav/`（單次 JSON，不佔 SSE Worker），依員工權限回傳站內白名單導覽連結。
+   * **Agent 2（右側介面分析副駕駛）**：前端送出問題時 `0ms` 生成 Shimmer 空白骨架，並以 `fetch()` + `ReadableStream` 串接 `POST /admin/api/agent/analyze/`（SSE 事件流：`status` → `tool_start` → `tool_result` → `text_start` → `delta` → `done`）。
+   * **安全與降級保證**：後端依 `active_context`（`view_type`, `view_id`, `phase`, `time_range`）與 `context_key` 硬鎖定工具與對話歷史；遇跨視圖提問觸發 `propose_view_switch` 一鍵切換提案卡；選填 Gemini Key 僅走 `X-Gemini-Api-Key` / `x-goog-api-key` Header 且零落盤，未填金鑰或併發滿載時自動切換為共用意圖／工具的 `LocalRuleAgentProvider`。
 
 ### Workflow 7：建置與部署流水線
 

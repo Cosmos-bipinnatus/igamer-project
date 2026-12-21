@@ -23,8 +23,12 @@
 * **隱私零落盤設計**：不記錄帳號、密碼、Email 或完整搜尋關鍵字（搜尋僅記錄 `keyword_length` 與 `result_count`，並設 500ms 防抖）；可見停留時間 `page_duration` 會排除切換分頁或最小化的背景時段。
 * **網站使用回饋**：任何頁面底部皆可提交「按讚／倒讚」與 1–2000 字具體意見至 `POST /api/feedback/`。
 
-### 4. 管理員統計 Dashboard 與唯讀稽核（Week 13）
-* **統計儀表板（`/admin/dashboard/`）**：需管理員登入，提供測試階段篩選、4 項核心 KPI（總事件數、工作階段數、按讚、倒讚）、5 張 Chart.js 圖表（每日趨勢、事件類型排行、各頁面事件數、各頁面平均可見秒數、各頁面回饋對比）、規則式 UI/UX 診斷建議與近期 20 筆回饋；若 CDN 無法載入仍保留完整 HTML 數值表格。
+### 4. 2合1 統一管理後台、零 SQL 統計工作台與雙層級 Gemini Agent
+* **2合1 統一殼層與 S1 側邊欄**：覆寫 [templates/admin/base_site.html](templates/admin/base_site.html) 整合深色主題（首次開啟預設深色、保留右上角亮／暗／自動切換）、S1 可收合側邊欄（收合至 `64px` 時提供不裁切的 Portal 懸浮 Hint）與強化版 `ModelAdmin` 列表（封面漸層色塊、分級色徽章、可遊玩狀態與縮排 JSON 檢視）。
+* **Top Bar 全域快速導覽 Agent（`Ctrl+K`）**：常駐頂部列，依員工權限與關鍵字即時定位站內統計圖表、遊戲編輯頁與唯讀稽核紀錄。
+* **L2 左右互換工作台（`/admin/dashboard/`）**：
+  * **左側 58% 動態數據工作台**：提供免 SQL 時間（全部／今天／近 7 天／近 30 天）與測試階段篩選、6 張 KPI 指標卡、6 張預設圖表（每日事件與工作階段趨勢、**核心任務轉換漏斗**、事件類型排行、頁面熱度、停留時間含中位數、回饋統計）＋ 3 組脫敏脈絡快照（遊戲健康度、去識別化事件樣本、文字回饋審閱），以及一鍵複製摘要 JSON／下載 UTF-8 BOM CSV；若 Chart.js CDN 失效則自動展開全部 6 張 `table.chart-table`。
+  * **右側 42% 介面資訊分析副駕駛（Agent 2）**：嚴格鎖定左側當前顯示的視圖資料，在思考與 Tool Using 階段即時生成對應形狀的空白 Shimmer 骨架方塊；支援選填個人 **Google Gemini API Key**（或伺服器 `GEMINI_API_KEY`，後端固定使用驗證穩定之單一模型）；未填金鑰或開啟手動強制離線模式時自動降級為「離線規則模式」並支援跨視圖一鍵切換提案卡。
 * **唯讀稽核保護**：`UIEvent` 與 `Feedback` 在 Django Admin 中全面禁止新增、修改與刪除，確保測試紀錄完整性。
 
 ---
@@ -51,13 +55,17 @@ igamer-project/
 │   ├── models.py               # Game, Profile, UIEvent, Feedback
 │   ├── views.py                # Shell 視圖、分級權限檢查、iframe 安全載入、認證 API
 │   ├── analytics.py            # /api/events/、/api/feedback/ 與 /admin/dashboard/
-│   ├── admin.py                # Game/Profile 管理與 UIEvent/Feedback 唯讀設定
-│   ├── tests.py                # 10 個自動化單元測試（核心功能與行為分析）
+│   ├── analytics_queries.py    # 零 SQL 共用 ORM 聚合、KPI、漏斗與脫敏脈絡快照
+│   ├── agent_tools.py          # 雙層級 Agent 唯讀工具介面與視圖範圍鎖定
+│   ├── ai_gateway.py           # 零依賴 Gemini SSE Gateway 與離線規則降級引擎
+│   ├── admin_agent_views.py    # 後台 Agent API（nav JSON 與 analyze SSE）
+│   ├── admin.py                # 視覺強化版 Game/Profile 管理與唯讀 UIEvent/Feedback
+│   ├── tests.py                # 28 個自動化單元測試（核心功能、行為分析、安全強化與 Agent）
 │   └── management/commands/
 │       └── seed_games.py       # 冪等寫入 5 款範例遊戲資料
 ├── games_assets/               # 獨立 HTML5 遊戲檔（2048, ice_and_fire, rolling_ball）
-├── static/                     # main.js, tracker.js, feedback.js, dashboard.js, CSS
-├── templates/                  # index.html 與 admin/ (index.html, dashboard.html)
+├── static/                     # main.js, tracker.js, feedback.js, admin_shell.*, dashboard.*, style.css
+├── templates/                  # index.html 與 admin/ (base_site.html, index.html, login.html, change_list.html, dashboard.html)
 ├── build.sh                    # Render 建置腳本（install, collectstatic, migrate, seed_games）
 ├── ARCHITECTURE.md             # 完整系統架構、Workflows、Dataflow 與技術債分析
 ├── AGENTS.md                   # AI 開發代理工作指南與系統不變量
@@ -83,8 +91,11 @@ igamer-project/
 | | `POST /api/auth/logout/` | 會員登出 |
 | **遙測與回饋** | `POST /api/events/` | 接收 `UIEvent`（欄位白名單過濾與 `event_id` 冪等去重） |
 | | `POST /api/feedback/` | 接收網站使用回饋（`like` / `dislike` 與 1–2000 字意見） |
-| **管理後台** | `GET /admin/` | Django Admin 管理後台 |
-| | `GET /admin/dashboard/` | 使用者行為統計與規則式 UI/UX 分析儀表板（限 staff） |
+| **管理後台** | `GET /admin/` | 2合1 統一殼層 Django Admin 管理後台 |
+| | `GET /admin/dashboard/` | L2 左右互換行為統計工作台與 AI 介面分析副駕駛（限 staff） |
+| | `GET /admin/dashboard/export/feedback/` | 匯出全量去識別化回饋 CSV（限具 `view_feedback` 權限） |
+| | `POST /admin/api/agent/nav/` | Top Bar Agent 1 全域快速導覽 API（限 staff） |
+| | `POST /admin/api/agent/analyze/` | 右側 Agent 2 範圍鎖定介面分析 SSE／JSON API（限 staff） |
 
 ---
 
@@ -130,6 +141,7 @@ py -3.12 -m venv .venv
 * `SECRET_KEY=<隨機產生的安全長字串>`（非 `DEBUG` 模式下不可沿用預設值）
 * `DATABASE_URL=postgresql://USER:PASSWORD@HOST/DB?sslmode=require`（由 Neon Console 取得）
 * `ALLOWED_HOSTS=<正式網域>`（Render 環境會自動納入 `RENDER_EXTERNAL_HOSTNAME`）
+* *(選填)* `GEMINI_API_KEY=<Google AI Studio 金鑰>` 與 `GEMINI_DEFAULT_MODEL=gemini-4-hydrogen`（未設定仍可正常使用所有後台功能與離線規則模式，亦支援後台介面即時選填個人金鑰）
 
 若將資料庫切換至 Neon，需重新於該環境執行遷移、種子資料與建立管理員（原 SQLite 帳號不會自動遷移）：
 ```powershell
@@ -141,7 +153,7 @@ py -3.12 -m venv .venv
 ### 2. Render 部署設定
 * **Runtime**：Python（`python-3.12.9`）
 * **Build Command**：`bash build.sh`（依序執行 `pip install`、`collectstatic`、`migrate` 與冪等 `seed_games`）
-* **Start Command**：`gunicorn config.wsgi:application`
+* **Start Command**：`gunicorn config.wsgi:application`（若正式環境頻繁使用 Gemini SSE 長串流分析，建議調整為 `gunicorn config.wsgi:application --worker-class gthread --workers 2 --threads 4 --timeout 45` 以避免同步 Worker 阻塞）
 
 ---
 

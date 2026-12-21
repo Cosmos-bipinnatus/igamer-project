@@ -1,95 +1,259 @@
-from collections import Counter, defaultdict
-from django.contrib.admin.views.decorators import staff_member_required
+import csv
+from datetime import timedelta
+import io
+import re
+
 from django.contrib import admin
-from django.db.models import Count
-from django.db.models.functions import TruncDate
-from django.http import JsonResponse
+from django.contrib.admin.views.decorators import staff_member_required
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from django.views.decorators.http import require_POST
-from .models import UIEvent, Feedback
-from .views import parse_json
-import re
+from django.views.decorators.http import require_GET, require_POST
 
-PAGES = {'home', 'detail', 'play'}
-EVENTS = {'page_view', 'nav_click', 'button_click', 'search', 'filter_change', 'chart_change', 'page_duration', 'form_invalid', 'form_validated'}
-LABELS = {'home':'首頁／遊戲列表','detail':'遊戲詳情','play':'遊玩頁'}
-EVENT_LABELS = {'page_view':'進入頁面','nav_click':'導覽點擊','button_click':'功能點擊','search':'搜尋','filter_change':'篩選／排序','chart_change':'圖表切換','page_duration':'可見時間','form_invalid':'表單驗證失敗','form_validated':'表單驗證通過'}
+from .agent_tools import VIEW_CATALOG
+from .ai_gateway import get_ai_ui_config
+from .analytics_queries import (
+    EVENTS,
+    LABELS,
+    PAGES,
+    PHASE_LABELS,
+    _filtered_querysets,
+    build_dashboard_payload,
+    mask_pii,
+    safe_csv_cell,
+)
+from .constants import GAME_CATEGORIES, TEST_PHASES
+from .models import Feedback, UIEvent
+from .views import get_client_ip, is_rate_limited, parse_json_or_error
 
-def error(message):
-    return JsonResponse({'success': False, 'error': message}, status=400)
+_ALLOWED_EVENT_PHASES = {'', *TEST_PHASES}
+_ALLOWED_CATEGORIES = {'全部', *GAME_CATEGORIES}
+_ALLOWED_ENUM_DATA = {
+    'reason': {'hidden', 'pagehide', 'stop', 'export'},
+    'field': {'auth', 'feedback'},
+    'mode': {'login', 'register'},
+    'rating': {'like', 'dislike'},
+    'sort': {'score', 'rating'},
+    'category': _ALLOWED_CATEGORIES,
+}
+_MAX_VISIBLE_MS = 14_400_000  # 4 hours max per single visible segment
+
+
+def error(message, status=400):
+    return JsonResponse({'success': False, 'error': message}, status=status)
+
 
 def short_id(value, max_len=100):
     return isinstance(value, str) and len(value) <= max_len and bool(re.fullmatch(r'[A-Za-z0-9_\-]*', value))
 
+
 @require_POST
 def receive_event(request):
-    item = parse_json(request)
-    if not isinstance(item, dict): return error('JSON 格式錯誤')
-    if any(k not in item for k in ('event_id','session_id','seq','event_type','page_id','occurred_at')): return error('缺少必填欄位')
-    for key in ('event_id','session_id'):
-        if not item[key] or not short_id(item[key]): return error('識別碼錯誤')
-    if type(item['seq']) is not int or not 1 <= item['seq'] <= 2147483647: return error('seq 格式錯誤')
-    if not isinstance(item['event_type'], str) or item['event_type'] not in EVENTS or not isinstance(item['page_id'], str) or item['page_id'] not in PAGES: return error('事件或頁面錯誤')
+    ip = get_client_ip(request)
+    if is_rate_limited(f'rl:evt:ip:{ip}', limit=300, window_sec=60):
+        return error('請求過於頻繁，請稍後再試', status=429)
+    item, err = parse_json_or_error(
+        request,
+        max_bytes=4096,
+        error_payload=lambda ok, msg: {'success': ok, 'error': msg},
+    )
+    if err is not None:
+        return err
+    if not isinstance(item, dict):
+        return error('JSON 格式錯誤')
+    if any(k not in item for k in ('event_id', 'session_id', 'seq', 'event_type', 'page_id', 'occurred_at')):
+        return error('缺少必填欄位')
+    for key in ('event_id', 'session_id'):
+        if not item[key] or not short_id(item[key]):
+            return error('識別碼錯誤')
+    if type(item['seq']) is not int or not 1 <= item['seq'] <= 2147483647:
+        return error('seq 格式錯誤')
+    if not isinstance(item['event_type'], str) or item['event_type'] not in EVENTS or not isinstance(item['page_id'], str) or item['page_id'] not in PAGES:
+        return error('事件或頁面錯誤')
     try:
         dt = parse_datetime(item['occurred_at'])
-        if dt is None or timezone.is_naive(dt): return error('時間須包含時區')
-    except (TypeError, ValueError, OverflowError): return error('時間格式錯誤')
-    for key,limit in [('target_id',100),('ui_version',50),('test_phase',50)]:
-        if not short_id(item.get(key,''),limit): return error('附加識別欄位格式錯誤')
-    raw = item.get('data',{})
-    if not isinstance(raw,dict): return error('data 必須是物件')
+        if dt is None or timezone.is_naive(dt):
+            return error('時間須包含時區')
+    except (TypeError, ValueError, OverflowError):
+        return error('時間格式錯誤')
+    now = timezone.now()
+    if dt < now - timedelta(days=30) or dt > now + timedelta(minutes=5):
+        return error('事件時間超出合理範圍')
+    for key, limit in [('target_id', 100), ('ui_version', 50), ('test_phase', 50)]:
+        if not short_id(item.get(key, ''), limit):
+            return error('附加識別欄位格式錯誤')
+    test_phase = item.get('test_phase', '')
+    if test_phase not in _ALLOWED_EVENT_PHASES:
+        return error('test_phase 值不合法')
+    raw = item.get('data', {})
+    if not isinstance(raw, dict):
+        return error('data 必須是物件')
     data = {}
-    for key in ('game_id','keyword_length','result_count','visible_ms'):
+    for key in ('game_id', 'keyword_length', 'result_count', 'visible_ms'):
         if key in raw:
-            value=raw[key]
-            if type(value) is not int or not 0 <= value <= 2147483647: return error('數值格式錯誤')
-            data[key]=value
-    for key,allowed in {'reason':{'hidden','pagehide','stop','export'}, 'field':{'auth','feedback'}, 'mode':{'login','register'}, 'rating':{'like','dislike'}, 'sort':{'score','rating'}, 'category':{'全部','休閒趣味','雙人同樂','動腦益智','射擊遊戲'}}.items():
-        if key in raw and isinstance(raw[key],str) and raw[key] in allowed: data[key]=raw[key]
-    if item['event_type']=='page_duration' and ('visible_ms' not in data or data['visible_ms'] <= 0): return error('缺少有效 visible_ms')
-    event, created = UIEvent.objects.get_or_create(event_id=item['event_id'], defaults={
-        'session_id':item['session_id'],'seq':item['seq'],'event_type':item['event_type'],'page_id':item['page_id'], 'occurred_at':dt,
-        'target_id':item.get('target_id',''),'ui_version':item.get('ui_version',''),'test_phase':item.get('test_phase',''),'data':data,
-    })
-    if not created and (event.session_id != item['session_id'] or event.seq != item['seq'] or event.event_type != item['event_type'] or event.page_id != item['page_id'] or event.occurred_at != dt or event.data != data or event.target_id != item.get('target_id','') or event.ui_version != item.get('ui_version','') or event.test_phase != item.get('test_phase','')):
-        return JsonResponse({'success':False,'error':'event_id 衝突'},status=409)
-    return JsonResponse({'success':True,'id':event.pk,'event_id':event.event_id,'duplicate':not created})
+            value = raw[key]
+            min_val = 1 if key == 'game_id' else 0
+            max_val = _MAX_VISIBLE_MS if key == 'visible_ms' else 2147483647
+            if type(value) is not int or not min_val <= value <= max_val:
+                return error('數值格式錯誤')
+            data[key] = value
+    for key, allowed_vals in _ALLOWED_ENUM_DATA.items():
+        if key in raw:
+            val = raw[key]
+            if not isinstance(val, str) or val not in allowed_vals:
+                return error(f'欄位 {key} 值不合法')
+            data[key] = val
+    if item['event_type'] == 'page_duration' and ('visible_ms' not in data or data['visible_ms'] <= 0):
+        return error('缺少有效 visible_ms')
+    event, created = UIEvent.objects.get_or_create(
+        event_id=item['event_id'],
+        defaults={
+            'session_id': item['session_id'],
+            'seq': item['seq'],
+            'event_type': item['event_type'],
+            'page_id': item['page_id'],
+            'occurred_at': dt,
+            'target_id': item.get('target_id', ''),
+            'ui_version': item.get('ui_version', ''),
+            'test_phase': test_phase,
+            'data': data,
+        },
+    )
+    if not created and (
+        event.session_id != item['session_id']
+        or event.seq != item['seq']
+        or event.event_type != item['event_type']
+        or event.page_id != item['page_id']
+        or event.occurred_at != dt
+        or event.data != data
+        or event.target_id != item.get('target_id', '')
+        or event.ui_version != item.get('ui_version', '')
+        or event.test_phase != test_phase
+    ):
+        return JsonResponse({'success': False, 'error': 'event_id 衝突'}, status=409)
+    return JsonResponse({'success': True, 'id': event.pk, 'event_id': event.event_id, 'duplicate': not created})
+
 
 @require_POST
 def receive_feedback(request):
-    item = parse_json(request)
-    if not isinstance(item,dict): return error('JSON 格式錯誤')
-    page,rating,comment = item.get('page_id'),item.get('rating'),item.get('comment')
-    if not isinstance(page,str) or page not in PAGES or rating not in ('like','dislike'): return error('請選擇有效頁面及評價')
-    if not isinstance(comment,str) or not 1 <= len(comment.strip()) <= 2000: return error('請填寫 1～2000 字意見')
-    feedback = Feedback.objects.create(page_id=page,rating=rating,comment=comment.strip())
-    return JsonResponse({'success':True,'id':feedback.pk})
+    ip = get_client_ip(request)
+    if is_rate_limited(f'rl:fb:ip:{ip}', limit=30, window_sec=60):
+        return error('回饋送出過於頻繁，請稍後再試', status=429)
+    item, err = parse_json_or_error(
+        request,
+        max_bytes=8192,
+        error_payload=lambda ok, msg: {'success': ok, 'error': msg},
+    )
+    if err is not None:
+        return err
+    if not isinstance(item, dict):
+        return error('JSON 格式錯誤')
+    page, rating, comment = item.get('page_id'), item.get('rating'), item.get('comment')
+    if not isinstance(page, str) or page not in PAGES or rating not in ('like', 'dislike'):
+        return error('請選擇有效頁面及評價')
+    if not isinstance(comment, str) or not 1 <= len(comment.strip()) <= 2000:
+        return error('請填寫 1～2000 字意見')
+    raw_phase = item.get('test_phase', '')
+    if not isinstance(raw_phase, str) or raw_phase not in _ALLOWED_EVENT_PHASES:
+        return error('test_phase 值不合法')
+    raw_game_id = item.get('game_id', None)
+    game_id = None
+    if raw_game_id is not None:
+        if type(raw_game_id) is not int or not 1 <= raw_game_id <= 2147483647:
+            return error('game_id 格式錯誤')
+        game_id = raw_game_id
+    feedback = Feedback.objects.create(
+        page_id=page,
+        rating=rating,
+        comment=comment.strip(),
+        test_phase=raw_phase,
+        game_id=game_id,
+    )
+    return JsonResponse({'success': True, 'id': feedback.pk})
+
+
+@staff_member_required
+@require_GET
+def export_feedback_csv(request):
+    """Export full filtered, PII-masked feedback dataset as UTF-8 BOM CSV."""
+    if not request.user.has_perm('games.view_feedback'):
+        return HttpResponse('需要回饋檢視權限', status=403)
+    phase = request.GET.get('phase', 'all')
+    time_range = request.GET.get('range', 'all')
+    rating = request.GET.get('rating', 'all')
+    page_filter = request.GET.get('page', 'all')
+
+    safe_phase, safe_range, _, feedback = _filtered_querysets(phase, time_range)
+    if rating in ('like', 'dislike'):
+        feedback = feedback.filter(rating=rating)
+    if page_filter in PAGES:
+        feedback = feedback.filter(page_id=page_filter)
+
+    buf = io.StringIO()
+    buf.write('\ufeff')
+    writer = csv.writer(buf, lineterminator='\r\n')
+    writer.writerow(['編號', '提交時間', '測試階段', '頁面', '關聯遊戲ID', '評價', '具體意見（去識別化）'])
+
+    for fb in feedback.order_by('-created_at').iterator(chunk_size=1000):
+        created_str = timezone.localtime(fb.created_at).strftime('%Y-%m-%d %H:%M')
+        phase_str = PHASE_LABELS.get(fb.test_phase, fb.test_phase or '未標記')
+        page_str = LABELS.get(fb.page_id, fb.page_id)
+        rating_str = '按讚' if fb.rating == 'like' else '倒讚'
+        masked = mask_pii(fb.comment, max_len=None)
+        writer.writerow([
+            safe_csv_cell(fb.id),
+            safe_csv_cell(created_str),
+            safe_csv_cell(phase_str),
+            safe_csv_cell(page_str),
+            safe_csv_cell(fb.game_id if fb.game_id is not None else ''),
+            safe_csv_cell(rating_str),
+            safe_csv_cell(masked),
+        ])
+
+    filename = f'igamer-feedback-{safe_phase}-{safe_range}.csv'
+    resp = HttpResponse(buf.getvalue(), content_type='text/csv; charset=utf-8')
+    resp['Content-Disposition'] = f'attachment; filename="{filename}"'
+    resp['Cache-Control'] = 'no-store'
+    return resp
+
 
 @staff_member_required
 def dashboard(request):
-    events = UIEvent.objects.all()
-    feedback = Feedback.objects.all()
-    phase = request.GET.get('phase','all')
-    if phase in ('peer_test','self_test'): events = events.filter(test_phase=phase)
-    total=events.count(); sessions=events.values('session_id').distinct().count()
-    likes=feedback.filter(rating='like').count(); dislikes=feedback.filter(rating='dislike').count()
-    daily=list(events.annotate(day=TruncDate('occurred_at')).values('day').annotate(n=Count('id')).order_by('day'))
-    types=list(events.values('event_type').annotate(n=Count('id')).order_by('-n','event_type'))
-    pages=list(events.values('page_id').annotate(n=Count('id')).order_by('-n','page_id'))
-    times=defaultdict(list)
-    for page,data in events.filter(event_type='page_duration').values_list('page_id','data'):
-        v=data.get('visible_ms') if isinstance(data,dict) else None
-        if type(v) is int and v>0: times[page].append(v)
-    avg={p:round(sum(v)/len(v)/1000,2) for p,v in times.items()}
-    page_ratings=defaultdict(Counter)
-    for row in feedback.values('page_id','rating').annotate(n=Count('id')): page_ratings[row['page_id']][row['rating']]=row['n']
-    chart_data={'daily':{'labels':[str(r['day']) for r in daily],'values':[r['n'] for r in daily]},'types':{'labels':[EVENT_LABELS.get(r['event_type'],r['event_type']) for r in types],'values':[r['n'] for r in types]},'pages':{'labels':[LABELS.get(r['page_id'],r['page_id']) for r in pages],'values':[r['n'] for r in pages]},'duration':{'labels':[LABELS.get(p,p) for p in avg],'values':list(avg.values())},'feedback':{'labels':[LABELS.get(p,p) for p in sorted(page_ratings)],'likes':[page_ratings[p]['like'] for p in sorted(page_ratings)],'dislikes':[page_ratings[p]['dislike'] for p in sorted(page_ratings)]}}
-    insights=[]
-    if pages: insights.append(f"操作最多：{LABELS.get(pages[0]['page_id'],pages[0]['page_id'])}（{pages[0]['n']} 筆事件）。建議檢查主要任務入口，並以相同任務比較改版前後的操作步驟。")
-    if avg:
-        p=max(avg,key=avg.get); insights.append(f'平均可見區段最長：{LABELS.get(p,p)}（{avg[p]} 秒）。可能是閱讀或操作需求，也可能是卡關，須搭配回饋與任務測試。')
-    if likes+dislikes: insights.append(f'整體按讚率 {likes/(likes+dislikes)*100:.1f}%（{likes}/{likes+dislikes}）。逐筆檢視倒讚原因後再提出改善。')
-    if not insights: insights=['目前沒有足夠的實際紀錄，請先進行網站測試與回饋蒐集。']
-    return render(request,'admin/dashboard.html',{**admin.site.each_context(request),'title':'iGamer 使用者行為分析','total':total,'sessions':sessions,'likes':likes,'dislikes':dislikes,'chart_data':chart_data,'insights':insights,'phase':phase,'duration_count':sum(map(len,times.values())),'recent_feedback':feedback.order_by('-created_at')[:20]})
+    phase = request.GET.get('phase', 'all')
+    time_range = request.GET.get('range', 'all')
+    requested_view = request.GET.get('view', 'daily')
+    initial_view = requested_view if requested_view in VIEW_CATALOG else 'daily'
+
+    can_view_feedback = request.user.has_perm('games.view_feedback')
+    can_view_uievent = request.user.has_perm('games.view_uievent')
+    can_edit_game = request.user.has_perm('games.change_game')
+
+    payload = build_dashboard_payload(phase=phase, time_range=time_range)
+    if not can_view_uievent:
+        payload['snapshots']['events'] = []
+        if initial_view == 'snap_events':
+            initial_view = 'daily'
+    if not can_view_feedback:
+        payload['snapshots']['feedback'] = []
+        payload['export_summary']['feedback_samples'] = []
+        if initial_view == 'snap_feedback':
+            initial_view = 'daily'
+    ai_config = get_ai_ui_config()
+
+    return render(
+        request,
+        'admin/dashboard.html',
+        {
+            **admin.site.each_context(request),
+            'title': 'i-Gamer 行為分析與 AI 工作台',
+            'is_nav_sidebar_enabled': True,
+            'initial_view': initial_view,
+            'ai_config': ai_config,
+            'view_catalog': VIEW_CATALOG,
+            'can_view_feedback': can_view_feedback,
+            'can_view_uievent': can_view_uievent,
+            'can_edit_game': can_edit_game,
+            **payload,
+        },
+    )

@@ -1,4 +1,6 @@
 from django.core.management.base import BaseCommand
+from django.core.management.color import no_style
+from django.db import connection
 from games.models import Game
 
 DEFAULT_GAMES = [{'id': 1,
@@ -81,4 +83,9 @@ class Command(BaseCommand):
             if pk is None: continue
             _, created = Game.objects.get_or_create(pk=pk,defaults={k:v for k,v in item.items() if k != 'id'})
             if created: count += 1
+        sequence_sql = connection.ops.sequence_reset_sql(no_style(), [Game])
+        if sequence_sql:
+            with connection.cursor() as cursor:
+                for sql in sequence_sql:
+                    cursor.execute(sql)
         self.stdout.write(self.style.SUCCESS(f'Loaded {count} new sample games'))

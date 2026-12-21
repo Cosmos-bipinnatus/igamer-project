@@ -1,2 +1,27 @@
 {% extends 'admin/index.html' %}
-{% block content %}<div style="padding:15px;margin-bottom:18px;border:1px solid var(--border-color);border-radius:8px"><h2>iGamer 作業二</h2><p><a href="{% url 'analytics_dashboard' %}">開啟使用者行為統計 Dashboard →</a></p></div>{{ block.super }}{% endblock %}
+
+{% block nav-sidebar %}
+  {% if not is_popup and has_permission and user.is_active and user.is_staff %}
+    {% include "admin/includes/ig_sidebar.html" %}
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+<section class="ig-index-hero" aria-label="i-Gamer 營運中控台入口">
+  <div class="ig-index-hero-main">
+    <span class="ig-index-eyebrow">i-Gamer Unified Operations</span>
+    <h2>行為分析工作台 × 後台資料管理</h2>
+    <p>整合即時行為追蹤統計、任務轉換漏斗、回饋審閱，以及嚴格鎖定當前介面的 Gemini AI 分析副駕駛（未填 API Key 亦可透過離線規則模式即時診斷）。</p>
+  </div>
+  <div class="ig-index-hero-actions">
+    <a href="{% url 'analytics_dashboard' %}" class="ig-btn-primary">📊 開啟使用者行為統計 Dashboard →</a>
+    {% if perms.games.add_game %}
+      <a href="{% url 'admin:games_game_add' %}" class="ig-btn-outline">＋ 新增遊戲</a>
+    {% endif %}
+    {% if perms.games.view_feedback %}
+      <a href="{% url 'admin:games_feedback_changelist' %}" class="ig-btn-outline">📝 檢視文字回饋</a>
+    {% endif %}
+  </div>
+</section>
+{{ block.super }}
+{% endblock %}

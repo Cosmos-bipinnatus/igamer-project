@@ -1,21 +1,410 @@
-{% extends 'admin/base_site.html' %}{% load static %}
-{% block extrahead %}{{ block.super }}<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="{% static 'dashboard.css' %}">{% endblock %}
+{% extends 'admin/base_site.html' %}
+{% load static %}
+
+{% block responsive %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'dashboard.css' %}">
+{% endblock %}
+
+{% block nav-breadcrumbs %}{% endblock %}
+{% block content_title %}{% endblock %}
+
 {% block content %}
-<div class="analytics-dashboard">
-  <p>以下為資料庫實際紀錄，不包含預填示意數據。<a href="{% url 'admin:games_uievent_changelist' %}">查看行為原始紀錄</a> · <a href="{% url 'admin:games_feedback_changelist' %}">查看回饋紀錄</a></p>
-  <form method="get"><label for="phase">事件測試階段：</label><select id="phase" name="phase"><option value="all" {% if phase == 'all' %}selected{% endif %}>全部</option><option value="peer_test" {% if phase == 'peer_test' %}selected{% endif %}>同儕測試</option><option value="self_test" {% if phase == 'self_test' %}selected{% endif %}>功能驗證</option></select><button type="submit">套用</button></form>
-  <p class="note">階段篩選僅適用行為事件；回饋沒有測試階段欄位，因此顯示全部回饋。工作階段不等於不重複使用者。</p>
-  <div class="metrics"><div><span>總事件數</span><strong>{{ total }}</strong></div><div><span>工作階段數</span><strong>{{ sessions }}</strong></div><div><span>按讚</span><strong>{{ likes }}</strong></div><div><span>倒讚</span><strong>{{ dislikes }}</strong></div></div>
-  <div class="charts">
-    <section><h2>每日事件趨勢</h2><div id="chartDaily"></div></section>
-    <section><h2>事件類型排行</h2><div id="chartTypes"></div></section>
-    <section><h2>各頁面事件次數</h2><div id="chartPages"></div></section>
-    <section><h2>各頁面平均可見區段（秒）</h2><p class="note">有效區段 {{ duration_count }} 筆；平均單位為每筆 page_duration，非完整造訪時間。</p><div id="chartDuration"></div></section>
-    <section><h2>各頁面回饋統計</h2><div id="chartFeedback"></div></section>
+<div class="ig-dash" id="igDashboardRoot" data-initial-view="{{ initial_view }}" data-phase="{{ phase }}" data-range="{{ time_range }}">
+  <!-- 區塊 1 & 2：緊湊篩選、匯出與 6 格 KPI 頂條 -->
+  <header class="ig-dash-top">
+    <div class="ig-dash-controls">
+      <div class="ig-dash-title-wrap">
+        <h1>i-Gamer 行為分析與 AI 工作台</h1>
+        <span class="ig-dash-sub">資料庫真實紀錄｜階段篩選同步套用行為事件與已標記階段回饋</span>
+      </div>
+
+      <div class="ig-filter-groups">
+        <div class="ig-pill-group" role="group" aria-label="時間範圍篩選">
+          <span class="ig-filter-label">時間</span>
+          <a href="?range=all&phase={{ phase }}&view={{ initial_view }}" class="ig-filter-pill{% if time_range == 'all' %} active{% endif %}" data-filter-range="all">全部</a>
+          <a href="?range=today&phase={{ phase }}&view={{ initial_view }}" class="ig-filter-pill{% if time_range == 'today' %} active{% endif %}" data-filter-range="today">今天</a>
+          <a href="?range=7d&phase={{ phase }}&view={{ initial_view }}" class="ig-filter-pill{% if time_range == '7d' %} active{% endif %}" data-filter-range="7d">近 7 天</a>
+          <a href="?range=30d&phase={{ phase }}&view={{ initial_view }}" class="ig-filter-pill{% if time_range == '30d' %} active{% endif %}" data-filter-range="30d">近 30 天</a>
+        </div>
+
+        <div class="ig-pill-group" role="group" aria-label="測試階段篩選">
+          <span class="ig-filter-label">階段</span>
+          <a href="?phase=all&range={{ time_range }}&view={{ initial_view }}" class="ig-filter-pill{% if phase == 'all' %} active{% endif %}" data-filter-phase="all">全部</a>
+          <a href="?phase=peer_test&range={{ time_range }}&view={{ initial_view }}" class="ig-filter-pill{% if phase == 'peer_test' %} active{% endif %}" data-filter-phase="peer_test">同儕測試</a>
+          <a href="?phase=self_test&range={{ time_range }}&view={{ initial_view }}" class="ig-filter-pill{% if phase == 'self_test' %} active{% endif %}" data-filter-phase="self_test">功能驗證</a>
+        </div>
+
+        {% if phase != 'all' or time_range != 'all' %}
+          <a href="{% url 'analytics_dashboard' %}" class="ig-reset-link">重設</a>
+        {% endif %}
+      </div>
+
+      <div class="ig-export-bar">
+        <button type="button" id="igCopySummaryBtn" class="ig-mini-btn">📋 複製摘要 JSON</button>
+        <button type="button" id="igExportStatsCsvBtn" class="ig-mini-btn">⬇️ 統計 CSV</button>
+        {% if can_view_feedback %}
+          <button type="button" id="igExportFeedbackCsvBtn" class="ig-mini-btn">⬇️ 回饋 CSV</button>
+        {% endif %}
+        <button type="button" id="igToggleAllTablesBtn" class="ig-mini-btn">📑 全部數值表</button>
+        <span id="igExportStatus" class="ig-export-status" role="status" aria-live="polite"></span>
+      </div>
+    </div>
+
+    <div class="ig-kpi-strip" aria-label="核心營運指標">
+      <div class="ig-kpi-card ig-kpi--sky">
+        <span class="ig-kpi-label">總行為事件</span>
+        <strong class="ig-kpi-val">{{ total }}</strong>
+        <small class="ig-kpi-hint">目前階段範圍</small>
+      </div>
+      <div class="ig-kpi-card ig-kpi--indigo">
+        <span class="ig-kpi-label">工作階段數</span>
+        <strong class="ig-kpi-val">{{ sessions }}</strong>
+        <small class="ig-kpi-hint">平均 {{ kpis.avg_events_per_session }} 筆 / 階段（≠人數）</small>
+      </div>
+      <div class="ig-kpi-card {% if kpis.like_rate != None and kpis.like_rate < 50 %}ig-kpi--red{% elif kpis.like_rate != None and kpis.like_rate < 70 %}ig-kpi--amber{% else %}ig-kpi--green{% endif %}">
+        <span class="ig-kpi-label">整體按讚率</span>
+        <strong class="ig-kpi-val">{% if kpis.like_rate != None %}{{ kpis.like_rate }}%{% else %}—{% endif %}</strong>
+        <small class="ig-kpi-hint">👍 {{ likes }} 讚 · 👎 {{ dislikes }} 倒讚{% if phase != 'all' %}（目前階段）{% endif %}</small>
+      </div>
+      <div class="ig-kpi-card {% if kpis.zero_result_searches > 0 %}ig-kpi--amber{% else %}ig-kpi--teal{% endif %}">
+        <span class="ig-kpi-label">搜尋零結果</span>
+        <strong class="ig-kpi-val">{{ kpis.zero_result_searches }} / {{ kpis.search_count }}</strong>
+        <small class="ig-kpi-hint">{% if kpis.zero_result_rate != None %}佔搜尋 {{ kpis.zero_result_rate }}%{% else %}尚無搜尋紀錄{% endif %}</small>
+      </div>
+      <div class="ig-kpi-card {% if kpis.form_invalid_count > 0 %}ig-kpi--red{% else %}ig-kpi--teal{% endif %}">
+        <span class="ig-kpi-label">表單失敗率</span>
+        <strong class="ig-kpi-val">{% if kpis.form_fail_rate != None %}{{ kpis.form_fail_rate }}%{% else %}—{% endif %}</strong>
+        <small class="ig-kpi-hint">失敗 {{ kpis.form_invalid_count }} / 通過 {{ kpis.form_validated_count }}</small>
+      </div>
+      <div class="ig-kpi-card ig-kpi--sky">
+        <span class="ig-kpi-label">遊玩轉換率</span>
+        <strong class="ig-kpi-val">{% if kpis.play_conversion_rate != None %}{{ kpis.play_conversion_rate }}%{% else %}—{% endif %}</strong>
+        <small class="ig-kpi-hint">{{ kpis.game_counts.playable }}/{% if kpis.game_counts.total %}{{ kpis.game_counts.total }}{% else %}0{% endif %} 款遊戲可玩</small>
+      </div>
+    </div>
+  </header>
+
+  <!-- 窄螢幕切換鈕（<=1100px 顯示） -->
+  <div class="ig-mobile-pane-tabs" role="tablist" aria-label="工作台與 AI 切換">
+    <button type="button" class="ig-pane-tab active" data-pane-target="workspace" role="tab" aria-selected="true">📊 數據工作台</button>
+    <button type="button" class="ig-pane-tab" data-pane-target="agent" role="tab" aria-selected="false">✨ AI 分析副駕駛</button>
   </div>
-  <section><h2>規則式 UI/UX 分析</h2><ul>{% for insight in insights %}<li>{{ insight }}</li>{% endfor %}</ul></section>
-  <section><h2>近期文字回饋</h2><div class="table-scroll"><table><thead><tr><th>時間</th><th>頁面</th><th>評價</th><th>意見</th></tr></thead><tbody>{% for f in recent_feedback %}<tr><td>{{ f.created_at }}</td><td>{{ f.page_id }}</td><td>{{ f.get_rating_display }}</td><td>{{ f.comment }}</td></tr>{% empty %}<tr><td colspan="4">尚無回饋</td></tr>{% endfor %}</tbody></table></div></section>
+
+  <!-- L2 左右互換分割畫布：左 58% 動態數據工作台 ｜ 右 42% Agent 2 介面分析副駕駛 -->
+  <div class="ig-split-layout">
+    <!-- 左側 58%：動態數據工作台 -->
+    <section class="ig-workspace-pane" id="igWorkspacePane" aria-label="動態數據工作台">
+      <div class="ig-view-switcher" role="tablist" aria-label="工作台視圖切換">
+        <div class="ig-view-group">
+          <span class="ig-view-group-tag">📊 統計圖表</span>
+          <button type="button" class="ig-view-btn active" data-view-id="daily" data-view-type="chart">每日趨勢</button>
+          <button type="button" class="ig-view-btn" data-view-id="funnel" data-view-type="chart">轉換漏斗</button>
+          <button type="button" class="ig-view-btn" data-view-id="types" data-view-type="chart">事件排行</button>
+          <button type="button" class="ig-view-btn" data-view-id="pages" data-view-type="chart">頁面熱度</button>
+          <button type="button" class="ig-view-btn" data-view-id="duration" data-view-type="chart">停留秒數</button>
+          <button type="button" class="ig-view-btn" data-view-id="feedback" data-view-type="chart">回饋統計</button>
+        </div>
+        <div class="ig-view-group">
+          <span class="ig-view-group-tag">🗂️ 脈絡快照</span>
+          <button type="button" class="ig-view-btn" data-view-id="snap_games" data-view-type="snapshot">🎮 遊戲健康度</button>
+          {% if can_view_uievent %}
+            <button type="button" class="ig-view-btn" data-view-id="snap_events" data-view-type="snapshot">🧾 事件樣本</button>
+          {% endif %}
+          {% if can_view_feedback %}
+            <button type="button" class="ig-view-btn" data-view-id="snap_feedback" data-view-type="snapshot">📝 回饋審閱</button>
+          {% endif %}
+        </div>
+      </div>
+
+      <div id="igCdnNotice" class="ig-cdn-notice" hidden>
+        圖表套件未載入，以下自動展開所有完整統計數值表。
+      </div>
+
+      <!-- 6 個圖表舞台容器（全部保留 chart-table DOM 確保無 CDN 降級） -->
+      <div class="ig-stage-scroll" id="igWorkspaceScroll">
+        <article class="ig-stage-card" data-panel-id="daily">
+          <div class="ig-stage-head">
+            <div>
+              <h2>每日事件與工作階段趨勢</h2>
+              <p class="ig-plain-hint">💡 判讀：兩條線同步上升代表多人參與；事件暴增但階段未變代表少數人反覆測試。</p>
+            </div>
+            <button type="button" class="ig-mini-btn ig-table-toggle" data-table-toggle="chartDaily">📋 數值表</button>
+          </div>
+          <div id="chartDaily" class="ig-chart-host"></div>
+        </article>
+
+        <article class="ig-stage-card" data-panel-id="funnel" hidden>
+          <div class="ig-stage-head">
+            <div>
+              <h2>核心任務轉換漏斗</h2>
+              <p class="ig-plain-hint">💡 判讀：嚴格依序追蹤 造訪網站 → 開啟分級視窗 → 通過分級確認 → 進入遊玩頁 之不重複工作階段數。</p>
+            </div>
+            <button type="button" class="ig-mini-btn ig-table-toggle" data-table-toggle="chartFunnel">📋 數值表</button>
+          </div>
+          <div id="chartFunnel" class="ig-chart-host"></div>
+        </article>
+
+        <article class="ig-stage-card" data-panel-id="types" hidden>
+          <div class="ig-stage-head">
+            <div>
+              <h2>事件類型排行</h2>
+              <p class="ig-plain-hint">💡 判讀：觀察高頻操作；若「表單驗證失敗」（紅條）偏高，代表登入註冊或回饋欄提示不足。</p>
+            </div>
+            <button type="button" class="ig-mini-btn ig-table-toggle" data-table-toggle="chartTypes">📋 數值表</button>
+          </div>
+          <div id="chartTypes" class="ig-chart-host"></div>
+        </article>
+
+        <article class="ig-stage-card" data-panel-id="pages" hidden>
+          <div class="ig-stage-head">
+            <div>
+              <h2>各頁面事件與觸及階段</h2>
+              <p class="ig-plain-hint">💡 判讀：事件高但觸及階段少，代表進入該頁的玩家操作密集（如首頁搜尋與篩選）。</p>
+            </div>
+            <button type="button" class="ig-mini-btn ig-table-toggle" data-table-toggle="chartPages">📋 數值表</button>
+          </div>
+          <div id="chartPages" class="ig-chart-host"></div>
+        </article>
+
+        <article class="ig-stage-card" data-panel-id="duration" hidden>
+          <div class="ig-stage-head">
+            <div>
+              <h2>各頁面可見停留秒數（平均 vs 中位數）</h2>
+              <p class="ig-plain-hint">💡 判讀：有效區段 {{ duration_count }} 筆。若平均值遠高於中位數，代表少數人掛網拉高平均。</p>
+            </div>
+            <button type="button" class="ig-mini-btn ig-table-toggle" data-table-toggle="chartDuration">📋 數值表</button>
+          </div>
+          <div id="chartDuration" class="ig-chart-host"></div>
+        </article>
+
+        <article class="ig-stage-card" data-panel-id="feedback" hidden>
+          <div class="ig-stage-head">
+            <div>
+              <h2>各頁面回饋統計（按讚 vs 倒讚）</h2>
+              <p class="ig-plain-hint">💡 判讀：已同步套用階段篩選（早期未標記階段之回饋僅於「全部階段」顯示）；倒讚偏高可切至「📝 回饋審閱」。</p>
+            </div>
+            <button type="button" class="ig-mini-btn ig-table-toggle" data-table-toggle="chartFeedback">📋 數值表</button>
+          </div>
+          <div id="chartFeedback" class="ig-chart-host"></div>
+        </article>
+
+        <!-- 3 個脈絡快照面板（嚴格排除 User / Profile / session_id） -->
+        <article class="ig-stage-card" data-panel-id="snap_games" hidden>
+          <div class="ig-stage-head">
+            <div>
+              <h2>遊戲目錄健康度與互動快照</h2>
+              <p class="ig-plain-hint">💡 展示每款遊戲的沙盒檔案健康度與在當前篩選條件下的互動轉換次數（單位：次）。</p>
+            </div>
+            <a href="{% url 'admin:games_game_changelist' %}" class="ig-mini-link">前往完整遊戲管理 ↗</a>
+          </div>
+          <div class="table-scroll">
+            <table class="ig-snap-table">
+              <thead>
+                <tr>
+                  <th>遊戲</th><th>分級</th><th>狀態</th><th>詳情 (次)</th><th>啟動分級 (首/詳)</th><th>確認 (次)</th><th>遊玩頁 (次)</th><th>額外互動</th><th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for g in snapshots.games %}
+                <tr>
+                  <td>
+                    <div class="ig-game-cell">
+                      <span class="ig-cover-swatch" style="background: {{ g.cover_gradient }};"></span>
+                      <div><strong>{{ g.title }}</strong><small>{{ g.category }} · ★ {{ g.score }}</small></div>
+                    </div>
+                  </td>
+                  <td><span class="ig-badge {% if g.rating_level >= 18 %}ig-badge--red{% elif g.rating_level >= 12 %}ig-badge--amber{% else %}ig-badge--green{% endif %}">{{ g.rating_label }}</span></td>
+                  <td><span class="ig-badge {% if g.health_status == 'playable' %}ig-badge--green{% elif g.health_status == 'preview' %}ig-badge--slate{% else %}ig-badge--red{% endif %}">{{ g.health_label }}</span></td>
+                  <td>{{ g.detail_views }}</td>
+                  <td>{{ g.launch_clicks }} ({{ g.home_launch_clicks }}/{{ g.detail_launch_clicks }})</td>
+                  <td>{{ g.confirm_clicks }}</td>
+                  <td>{{ g.play_views }}</td>
+                  <td>{{ g.extra_actions }}</td>
+                  <td>{% if can_edit_game %}<a href="{{ g.edit_url }}">編輯</a> · {% endif %}<a href="{{ g.front_url }}">前台</a></td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="9">尚無遊戲資料</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="ig-stage-card" data-panel-id="snap_events" hidden>
+          <div class="ig-stage-head">
+            <div>
+              <h2>近期行為事件樣本（去識別化）</h2>
+              <p class="ig-plain-hint">🔒 隱私保護：僅顯示最新 30 筆操作摘要，已隱藏 session_id 與 event_id。</p>
+            </div>
+            {% if can_view_uievent %}
+              <a href="{% url 'admin:games_uievent_changelist' %}" class="ig-mini-link">查看完整唯讀紀錄 ↗</a>
+            {% endif %}
+          </div>
+          <div class="table-scroll">
+            <table class="ig-snap-table">
+              <thead>
+                <tr><th>時間</th><th>事件</th><th>頁面</th><th>目標</th><th>測試階段</th><th>操作摘要</th></tr>
+              </thead>
+              <tbody>
+                {% for ev in snapshots.events %}
+                <tr>
+                  <td class="nowrap">{{ ev.occurred_at }}</td>
+                  <td><span class="ig-badge {% if ev.event_type == 'form_invalid' %}ig-badge--red{% elif ev.event_type == 'form_validated' %}ig-badge--green{% else %}ig-badge--sky{% endif %}">{{ ev.event_label }}</span></td>
+                  <td>{{ ev.page_label }}</td>
+                  <td><code>{{ ev.target_id }}</code></td>
+                  <td>{{ ev.test_phase }}</td>
+                  <td>{{ ev.data_summary }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6">目前篩選範圍內尚無行為事件紀錄</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="ig-stage-card" data-panel-id="snap_feedback" hidden>
+          <div class="ig-stage-head">
+            <div>
+              <h2>近期文字回饋審閱（去識別化）</h2>
+              <p class="ig-plain-hint">🔒 隱私保護：已套用個資遮罩；具權限管理員可至唯讀回饋稽核頁檢視完整原文。</p>
+            </div>
+            {% if can_view_feedback %}
+              <a href="{% url 'admin:games_feedback_changelist' %}" class="ig-mini-link">查看全部唯讀回饋 ↗</a>
+            {% endif %}
+          </div>
+          <div class="ig-fb-filter-bar">
+            <div class="ig-pill-group" id="igFbRatingFilter">
+              <button type="button" class="ig-mini-btn active" data-fb-rating="all">全部 ({{ snapshots.feedback|length }})</button>
+              <button type="button" class="ig-mini-btn" data-fb-rating="like">👍 按讚</button>
+              <button type="button" class="ig-mini-btn" data-fb-rating="dislike">👎 倒讚</button>
+            </div>
+            <select id="igFbPageFilter" aria-label="依頁面篩選回饋">
+              <option value="all">全部頁面</option>
+              <option value="home">首頁／遊戲列表</option>
+              <option value="detail">遊戲詳情</option>
+              <option value="play">遊玩頁</option>
+            </select>
+            <span id="igFbCountText" class="ig-export-status" aria-live="polite"></span>
+          </div>
+          <div class="table-scroll">
+            <table class="ig-snap-table" id="igFeedbackTable">
+              <thead>
+                <tr><th>時間</th><th>階段</th><th>頁面</th><th>評價</th><th>具體意見（去識別化）</th></tr>
+              </thead>
+              <tbody>
+                {% for f in snapshots.feedback %}
+                <tr data-fb-rating="{{ f.rating }}" data-fb-page="{{ f.page_id }}">
+                  <td class="nowrap">{{ f.created_at }}</td>
+                  <td><span class="ig-badge ig-badge--slate">{{ f.test_phase }}</span></td>
+                  <td><span class="ig-badge ig-badge--slate">{{ f.page_label }}</span></td>
+                  <td><span class="ig-badge {% if f.rating == 'like' %}ig-badge--green{% else %}ig-badge--red{% endif %}">{% if f.rating == 'like' %}👍 按讚{% else %}👎 倒讚{% endif %}</span></td>
+                  <td class="ig-fb-comment">{{ f.masked_comment }}</td>
+                </tr>
+                {% empty %}
+                <tr class="ig-fb-empty-row"><td colspan="5">尚無使用者文字回饋</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <!-- 規則式自動診斷條（免 API Key 永久提供） -->
+        <section class="ig-rules-box" aria-label="規則式 UI/UX 自動診斷">
+          <h3>🧭 規則式 UI/UX 自動診斷（免 API Key）</h3>
+          <div class="ig-insight-list">
+            {% for item in insight_cards %}
+              <div class="ig-insight-item ig-insight--{{ item.kind }}">
+                <strong>{{ item.title }}</strong>
+                <p>{{ item.text }}</p>
+              </div>
+            {% endfor %}
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- 右側 42%：Agent 2 目前介面資訊分析副駕駛 -->
+    <aside class="ig-agent-pane" id="igAgentPane" aria-label="目前介面資訊分析副駕駛">
+      <div class="ig-agent-head">
+        <div>
+          <h2>✨ 介面資訊分析副駕駛</h2>
+          <div class="ig-agent-badges">
+            <span id="igAgentScopeBadge" class="ig-badge ig-badge--sky">🔒 鎖定：每日趨勢</span>
+            <span id="igAgentModeBadge" class="ig-badge {% if ai_config.server_key_configured %}ig-badge--green{% else %}ig-badge--slate{% endif %}">
+              {% if ai_config.server_key_configured %}✨ 伺服器 Gemini 就緒{% else %}🧭 離線規則模式{% endif %}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <details class="ig-gemini-drawer" id="igGeminiDrawer">
+        <summary>
+          <span>🔑 選填 Gemini API Key 設定</span>
+        </summary>
+        <div class="ig-gemini-body">
+          <label for="igGeminiKeyInput">Google Gemini API Key（選填）</label>
+          <div class="ig-key-row">
+            <input
+              type="password"
+              id="igGeminiKeyInput"
+              placeholder="{% if ai_config.server_key_configured %}已偵測伺服器金鑰，留空即用或輸入個人 Key{% else %}貼上金鑰（留空則使用離線規則模式）{% endif %}"
+              autocomplete="off"
+              spellcheck="false"
+              maxlength="256"
+            />
+            <button type="button" id="igToggleKeyVisBtn" class="ig-mini-btn" aria-label="顯示或隱藏金鑰">👁️</button>
+            <button type="button" id="igClearKeyBtn" class="ig-mini-btn">清除</button>
+          </div>
+          <label class="ig-checkbox-line">
+            <input type="checkbox" id="igPersistKeySession" />
+            <span>在此分頁暫存金鑰（跨重新整理保留，關閉分頁或登出即自動清除）</span>
+          </label>
+          <label class="ig-checkbox-line">
+            <input type="checkbox" id="igForceLocalMode" />
+            <span>強制使用離線規則模式（不呼叫外部 Gemini API）</span>
+          </label>
+          <p class="ig-privacy-note">🔒 嚴格去識別化：絕不傳送帳號、Email、生日或 session_id；使用免費層級 API 時供應商可能留存對話輸入以改善服務。</p>
+        </div>
+      </details>
+
+      <div id="igAgentQuickPrompts" class="ig-agent-prompts" aria-label="快捷分析提問"></div>
+
+      <div id="igAgentMessages" class="ig-agent-messages" aria-live="polite">
+        <div class="ig-agent-welcome">
+          <p><strong>嚴格範圍鎖定模式</strong>：我只會分析左側工作台目前選取的畫面資料，不猜測未顯示的數據。</p>
+          <p>若提問超出目前畫面，我會主動產生「一鍵切換視圖提案卡」帶您跳轉！未填 Gemini Key 時也能直接使用離線規則診斷。</p>
+        </div>
+      </div>
+
+      <form id="igAgentForm" class="ig-agent-input-bar">
+        <textarea
+          id="igAgentInput"
+          rows="2"
+          maxlength="800"
+          placeholder="針對左側目前顯示的圖表或資料提問…"
+          aria-label="向分析副駕駛提問"
+        ></textarea>
+        <div class="ig-agent-submit-row">
+          <small id="igAgentHintText">按 Enter 送出（Shift+Enter 換行）</small>
+          <div class="ig-agent-btn-group">
+            <button type="button" id="igAgentStopBtn" class="ig-mini-btn" hidden>⏹ 停止</button>
+            <button type="submit" id="igAgentSendBtn" class="ig-btn-primary">送出分析</button>
+          </div>
+        </div>
+      </form>
+    </aside>
+  </div>
 </div>
+
 {{ chart_data|json_script:'analytics-data' }}
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script><script src="{% static 'dashboard.js' %}"></script>
+{{ export_summary|json_script:'analytics-export-summary' }}
+{{ ai_config|json_script:'analytics-ai-config' }}
+<script>
+  window.IG_AGENT_ANALYZE_URL = "{% url 'admin_agent_analyze' %}";
+  window.IG_EXPORT_FEEDBACK_CSV_URL = "{% url 'analytics_export_feedback_csv' %}";
+</script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous" onerror="window.__igChartLoadFailed=true"></script>
+<script src="{% static 'dashboard.js' %}"></script>
 {% endblock %}

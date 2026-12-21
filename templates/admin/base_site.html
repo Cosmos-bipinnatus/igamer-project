@@ -1,0 +1,108 @@
+{% extends "admin/base.html" %}
+{% load i18n static %}
+
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | i-Gamer 管理後台{% endblock %}
+
+{% block dark-mode-vars %}
+  <script>try{if(!localStorage.getItem('theme'))localStorage.setItem('theme','dark');}catch(e){}</script>
+  {{ block.super }}
+{% endblock %}
+
+{% block bodyclass %}{{ block.super }}{% if not is_popup and has_permission and user.is_active and user.is_staff %} ig-admin-shell{% endif %}{% endblock %}
+
+{% block responsive %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'admin_shell.css' %}">
+{% endblock %}
+
+{% block header %}
+  {% if not is_popup and has_permission and user.is_active and user.is_staff %}
+  <header id="header" class="ig-topbar">
+    <div class="ig-topbar-left">
+      <button type="button" id="ig-mobile-menu-btn" class="ig-icon-btn ig-mobile-only" aria-label="開啟導覽選單" aria-expanded="false">☰</button>
+      <div id="branding" class="ig-brand">
+        <a href="{% url 'admin:index' %}" class="ig-brand-link">
+          <span class="ig-brand-logo" aria-hidden="true">🎮</span>
+          <span class="ig-brand-text">
+            <strong>i-Gamer</strong>
+            <small>管理中控台</small>
+          </span>
+        </a>
+      </div>
+    </div>
+
+    <div class="ig-topbar-center">
+      <div class="ig-nav-agent" id="ig-nav-agent">
+        <form id="ig-nav-agent-form" class="ig-nav-agent-form" autocomplete="off">
+          <span class="ig-agent-badge" aria-hidden="true">✨ 導覽 Agent</span>
+          <input
+            type="search"
+            id="ig-nav-agent-input"
+            class="ig-nav-agent-input"
+            placeholder="輸入想找的頁面、遊戲或數據（Ctrl+K）…"
+            aria-label="全域快速導覽 Agent"
+            maxlength="200"
+          />
+          <button type="submit" class="ig-nav-agent-btn">前往</button>
+        </form>
+        <div id="ig-nav-agent-popover" class="ig-nav-agent-popover" hidden role="region" aria-label="快速導覽結果">
+          <div class="ig-nav-agent-chips">
+            <button type="button" class="ig-quick-chip" data-nav-query="轉換漏斗分析">🧭 轉換漏斗</button>
+            <button type="button" class="ig-quick-chip" data-nav-query="查看同儕測試倒讚回饋">👎 同儕倒讚</button>
+            <button type="button" class="ig-quick-chip" data-nav-query="新增或編輯遊戲">🕹️ 遊戲管理</button>
+            <button type="button" class="ig-quick-chip" data-nav-query="行為事件唯讀紀錄">🧾 行為事件</button>
+          </div>
+          <div id="ig-nav-agent-results" class="ig-nav-agent-results"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="user-tools" class="ig-topbar-right">
+      <a href="{% url 'analytics_dashboard' %}" class="ig-top-pill{% if '/admin/dashboard/' in request.path %} active{% endif %}">📊 分析工作台</a>
+      <a href="/" class="ig-top-link">前台</a>
+      {% include "admin/color_theme_toggle.html" %}
+      <span class="ig-user-chip" title="{{ user.get_username }}">{{ user.get_username }}</span>
+      <form id="logout-form" method="post" action="{% url 'admin:logout' %}">
+        {% csrf_token %}
+        <button type="submit" class="ig-logout-btn">{% translate 'Log out' %}</button>
+      </form>
+    </div>
+  </header>
+  {% else %}
+  <header id="header" class="ig-topbar ig-topbar--guest">
+    <div id="branding" class="ig-brand">
+      <a href="{% url 'admin:index' %}" class="ig-brand-link">
+        <span class="ig-brand-logo" aria-hidden="true">🎮</span>
+        <span class="ig-brand-text">
+          <strong>i-Gamer 管理後台</strong>
+        </span>
+      </a>
+    </div>
+    {% if not is_popup %}
+      <div class="ig-topbar-right">
+        <a href="/" class="ig-top-link">返回前台</a>
+        {% include "admin/color_theme_toggle.html" %}
+      </div>
+    {% endif %}
+  </header>
+  {% endif %}
+{% endblock %}
+
+{% block nav-sidebar %}
+  {% if not is_popup and has_permission and user.is_active and user.is_staff %}
+    {% include "admin/includes/ig_sidebar.html" %}
+  {% endif %}
+{% endblock %}
+
+{% block extrabody %}
+  {{ block.super }}
+  {% if not is_popup and has_permission and user.is_active and user.is_staff %}
+    <div id="ig-sidebar-backdrop" class="ig-sidebar-backdrop" hidden></div>
+    <div id="ig-sidebar-tooltip" class="ig-sidebar-tooltip" role="tooltip" hidden></div>
+    <script>
+      window.IG_AGENT_NAV_URL = "{% url 'admin_agent_nav' %}";
+      window.IG_IS_DASHBOARD = {% if chart_data %}true{% else %}false{% endif %};
+    </script>
+    <script src="{% static 'admin_shell.js' %}" defer></script>
+  {% endif %}
+{% endblock %}

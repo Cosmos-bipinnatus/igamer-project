@@ -36,6 +36,7 @@
 node --check static/main.js
 node --check static/tracker.js
 node --check static/feedback.js
+node --check static/admin_shell.js
 node --check static/dashboard.js
 
 # 啟動本機開發伺服器
@@ -49,19 +50,25 @@ node --check static/dashboard.js
 | 路徑 | 職責 |
 | :--- | :--- |
 | [config/settings.py](config/settings.py) | 環境切換（SQLite vs Neon `DATABASE_URL`）、WhiteNoise、Cookie 安全、密碼驗證器 |
-| [config/urls.py](config/urls.py) | 全部 13 條 URL 路由定義 |
+| [config/urls.py](config/urls.py) | 全部 15 條 URL 路由定義（含 2 條後台 Agent API） |
 | [games/models.py](games/models.py) | `Game`、`Profile`、`UIEvent`、`Feedback` 資料模型與 `Game.as_dict()` |
 | [games/views.py](games/views.py) | `shell()`、`allowed()`、`game_frame()`、`api_games()`、`api_access()`、認證 API |
 | [games/analytics.py](games/analytics.py) | `receive_event()`、`receive_feedback()`、`dashboard()` 與允許事件/欄位白名單 |
-| [games/admin.py](games/admin.py) | `GameAdmin`、`ProfileAdmin` 與唯讀的 `UIEventAdmin`、`FeedbackAdmin` |
+| [games/analytics_queries.py](games/analytics_queries.py) | 共用零 SQL ORM 聚合、KPI、6 組圖表、PII 遮罩與脫敏脈絡快照 |
+| [games/agent_tools.py](games/agent_tools.py) | 雙層級 Agent 唯讀工具介面、`ScopeEnforcer` 視圖鎖定與安全導覽白名單 |
+| [games/ai_gateway.py](games/ai_gateway.py) | 零依賴 Gemini SSE Gateway（`thoughtSignature` 保留、20s 預算）與離線規則引擎 |
+| [games/admin_agent_views.py](games/admin_agent_views.py) | `@staff_api_required`、`POST /admin/api/agent/nav/` 與 `analyze/` SSE 端點 |
+| [games/admin.py](games/admin.py) | 增強版 `GameAdmin`、`ProfileAdmin` 與唯讀 `UIEventAdmin`、`FeedbackAdmin` |
 | [games/management/commands/seed_games.py](games/management/commands/seed_games.py) | 5 款預設遊戲資料（`get_or_create` 不覆蓋後台編輯） |
-| [games/tests.py](games/tests.py) | `SiteTests` 與 `AnalyticsTests`（共 10 個測試） |
+| [games/tests.py](games/tests.py) | `SiteTests`、`AnalyticsTests` 與 `AdminAgentAndShellTests`（共 18 個測試） |
 | [templates/index.html](templates/index.html) | 前台共用頁面殼層與 `#authDialog`、`#ratingDialog` |
 | [static/main.js](static/main.js) | 搜尋/篩選/排序、詳情鍵盤指南、分級彈窗分流、劇院播放器、認證與 `postJson` |
 | [static/tracker.js](static/tracker.js) | `window.UITracker`、opt-in `sessionStorage` 佇列、可見計時與重試邏輯 |
 | [static/feedback.js](static/feedback.js) | `#siteFeedbackForm` 驗證與送出至 `/api/feedback/` |
-| [templates/admin/dashboard.html](templates/admin/dashboard.html) | 後台統計儀表板模板（搭配 [templates/admin/index.html](templates/admin/index.html) 入口） |
-| [static/dashboard.js](static/dashboard.js) | Chart.js 五張圖表渲染與 HTML 數值表降級輸出 |
+| [templates/admin/base_site.html](templates/admin/base_site.html) | 2合1 統一後台殼層（預設深色、S1 側欄與 Top Bar Agent 1；嚴格隔離登入頁與彈窗） |
+| [static/admin_shell.js](static/admin_shell.js) | S1 可收合側邊欄、Portal Tooltip 懸浮 Hint 與 Top Bar 快速導覽命令列（`Ctrl+K`） |
+| [templates/admin/dashboard.html](templates/admin/dashboard.html) | L2 左右互換分析工作台（左 58% 圖表／快照｜右 42% 介面分析副駕駛） |
+| [static/dashboard.js](static/dashboard.js) | 6 張 Chart.js 圖表、全數 `table.chart-table` 降級、安全匯出與 Agentic 空白骨架串流引擎 |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 完整系統架構、Workflows、Dataflow 與技術債說明 |
 | [DEBUG_LOG.md](DEBUG_LOG.md) | 瀏覽器實測與 UX 修正紀錄（含未實作之 Step 1、7、9） |
 
@@ -86,6 +93,10 @@ node --check static/dashboard.js
    * 絕不可提交 `.env`、`db.sqlite3`、`.venv/` 至 Git，亦不可在文件或日誌中印出 `DATABASE_URL` 或 `SECRET_KEY`。
 6. **Dashboard 無圖表套件降級能力**：
    * 修改 [static/dashboard.js](static/dashboard.js) 時，必須確保即使外部 Chart.js CDN 載入失敗，頁面仍能輸出完整的 HTML 數值表格（`table.chart-table`）。
+7. **後台 2合1 殼層隔離與 AI Gateway 隱私邊界**：
+   * [templates/admin/base_site.html](templates/admin/base_site.html) 中的 S1 側欄與 Top Bar Agent 1 必須嚴格包在 `not is_popup and has_permission and user.is_active and user.is_staff` 守衛內（絕不可外洩至 `/admin/login/` 或 `?_popup=1` 彈窗），且不可沿用 Django 原生 `#nav-sidebar`、`#toggle-nav-sidebar`、`#nav-filter` ID。
+   * [games/agent_tools.py](games/agent_tools.py) 與 [games/ai_gateway.py](games/ai_gateway.py) 僅允許純唯讀聚合查詢；嚴禁將 `User`、`Profile`、`UIEvent.session_id`、`UIEvent.event_id` 納入脈絡快照或送往外部 Gemini API；文字回饋必經 PII 遮罩並置於 `untrusted_feedback_samples` 隔離區，前端渲染一律使用 `textContent`。
+   * 選填 `X-Gemini-Api-Key` / `GEMINI_API_KEY` 只可透過 `x-goog-api-key` Header 傳送並受 `@sensitive_variables` 保護，嚴禁寫入資料庫、Django Session、Log 或 URL Query String。
 
 ---
 
