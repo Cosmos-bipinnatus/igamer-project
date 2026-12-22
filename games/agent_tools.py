@@ -130,7 +130,7 @@ def get_allowed_nav_routes(user) -> list[dict[str, Any]]:
             'subtitle': '進入 L2 統計圖表與介面分析副駕駛',
             'url': '/admin/dashboard/',
             'category': 'dashboard',
-            'keywords': ['dashboard', '儀表板', '統計', '分析', '工作台', '首頁'],
+            'keywords': ['dashboard', '儀表板', '統計', '分析', '工作台', '首頁', '後台首頁', '總覽', 'admin', '營運分析'],
         },
         {
             'id': 'dash_funnel',
@@ -165,28 +165,12 @@ def get_allowed_nav_routes(user) -> list[dict[str, Any]]:
             'keywords': ['停留', '秒數', '時間', 'duration'],
         },
         {
-            'id': 'dash_feedback',
-            'title': '各頁面回饋統計與評論審閱',
-            'subtitle': '檢視按讚／倒讚分布與文字建議',
-            'url': _dashboard_url('snap_feedback'),
-            'category': 'chart',
-            'keywords': ['回饋', '倒讚', '按讚', '評論', '意見', '負評'],
-        },
-        {
             'id': 'dash_games',
             'title': '遊戲目錄健康度快照',
             'subtitle': '檢視可遊玩狀態與遊戲互動熱度',
             'url': _dashboard_url('snap_games'),
             'category': 'snapshot',
             'keywords': ['健康度', '快照', '遊戲熱度'],
-        },
-        {
-            'id': 'admin_index',
-            'title': '後台管理總覽首頁',
-            'subtitle': '檢視所有模組與最近管理動作',
-            'url': '/admin/',
-            'category': 'admin',
-            'keywords': ['後台首頁', '總覽', 'admin'],
         },
         {
             'id': 'front_home',
@@ -197,6 +181,16 @@ def get_allowed_nav_routes(user) -> list[dict[str, Any]]:
             'keywords': ['前台', '網站', '首頁', '玩家', '測試面板'],
         },
     ]
+
+    if user.has_perm('games.view_feedback'):
+        routes.append({
+            'id': 'dash_feedback',
+            'title': '各頁面回饋統計與評論審閱',
+            'subtitle': '檢視按讚／倒讚分布與文字建議',
+            'url': _dashboard_url('snap_feedback'),
+            'category': 'chart',
+            'keywords': ['回饋', '倒讚', '按讚', '評論', '意見', '負評'],
+        })
 
     if user.has_perm('games.view_game') or user.has_perm('games.change_game'):
         routes.append({

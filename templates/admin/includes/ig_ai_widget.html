@@ -1,0 +1,115 @@
+<button
+  type="button"
+  id="igAiFab"
+  class="ig-ai-fab"
+  aria-label="開啟或收合 i-Gamer AI 助手 (Ctrl+K)"
+  aria-expanded="false"
+  aria-controls="igAiWidget"
+  title="i-Gamer AI 助手（Ctrl+K）"
+>
+  <span class="ig-ai-fab-icon" aria-hidden="true">✨</span>
+  <span id="igAiFabDot" class="ig-ai-fab-dot" aria-hidden="true"></span>
+</button>
+
+<section
+  id="igAiWidget"
+  class="ig-ai-widget"
+  data-expanded="false"
+  hidden
+  role="dialog"
+  aria-modal="false"
+  aria-label="i-Gamer AI 助手"
+>
+  <header class="ig-ai-header">
+    <div class="ig-ai-header-main">
+      <h2>✨ i-Gamer AI 助手</h2>
+      <div class="ig-ai-badges">
+        <span id="igAiContextBadge" class="ig-badge ig-badge--sky">🧭 站內導覽</span>
+        <span id="igAiModeBadge" class="ig-badge {% if ig_ai_config.server_key_configured %}ig-badge--green{% else %}ig-badge--slate{% endif %}">
+          {% if ig_ai_config.server_key_configured %}✨ 伺服器 Gemini 就緒{% else %}🧭 離線規則模式{% endif %}
+        </span>
+      </div>
+    </div>
+    <div class="ig-ai-header-actions">
+      <button type="button" id="igAiNewChatBtn" class="ig-ai-icon-btn" title="新對話" aria-label="開啟新對話">＋</button>
+      <button type="button" id="igAiHistoryBtn" class="ig-ai-icon-btn" title="近期 5 筆對話" aria-label="開啟近期對話紀錄" aria-expanded="false" aria-controls="igAiHistoryPanel">
+        🕒<span id="igAiHistoryCount" class="ig-ai-count-badge" hidden>0</span>
+      </button>
+      <button type="button" id="igAiSettingsBtn" class="ig-ai-icon-btn" title="API Key 與模式設定" aria-label="開啟 API Key 設定" aria-expanded="false" aria-controls="igAiSettingsPanel">⚙</button>
+      <button type="button" id="igAiExpandBtn" class="ig-ai-icon-btn" title="左右分割檢視（左主畫面／右AI對話）" aria-label="切換為左右分割檢視" aria-pressed="false">⤢</button>
+      <button type="button" id="igAiCloseBtn" class="ig-ai-icon-btn" title="關閉 (Esc)" aria-label="關閉 AI 助手">✕</button>
+    </div>
+  </header>
+
+  <div id="igAiNavOnlyNote" class="ig-ai-nav-note" hidden>
+    🧭 目前位於管理頁：僅提供站內導覽與遊戲捷徑，不讀取表單或個資。
+  </div>
+
+  <div id="igAiQuickPrompts" class="ig-ai-prompts" aria-label="快捷提問與導覽"></div>
+
+  <div id="igAiMessages" class="ig-ai-messages" aria-live="polite"></div>
+
+  <form id="igAiForm" class="ig-ai-input-bar">
+    <textarea
+      id="igAiInput"
+      rows="2"
+      maxlength="800"
+      placeholder="輸入分析問題或想前往的頁面（Ctrl+K）…"
+      aria-label="向 i-Gamer AI 助手提問"
+    ></textarea>
+    <div class="ig-ai-submit-row">
+      <small id="igAiHintText">Enter 送出 · Shift+Enter 換行 · Esc 收合</small>
+      <div class="ig-ai-btn-group">
+        <button type="button" id="igAiStopBtn" class="ig-mini-btn" hidden>⏹ 停止</button>
+        <button type="submit" id="igAiSendBtn" class="ig-btn-primary ig-btn-sm">送出</button>
+      </div>
+    </div>
+  </form>
+</section>
+
+<div id="igAiModalBackdrop" class="ig-ai-modal-backdrop" hidden></div>
+
+<div id="igAiHistoryPanel" class="ig-ai-float-modal" hidden role="dialog" aria-modal="true" aria-label="近期對話紀錄">
+  <div class="ig-ai-float-head">
+    <h3>🕒 近期對話紀錄</h3>
+    <div class="ig-ai-float-head-actions">
+      <button type="button" id="igAiClearHistoryBtn" class="ig-mini-btn">清空全部</button>
+      <button type="button" id="igAiHistoryCloseBtn" class="ig-ai-icon-btn" aria-label="關閉近期對話視窗">✕</button>
+    </div>
+  </div>
+  <div class="ig-ai-float-body">
+    <p class="ig-ai-float-hint">最多保留最近 5 筆對話，登出後將自動清除。</p>
+    <div id="igAiHistoryList" class="ig-ai-history-list"></div>
+  </div>
+</div>
+
+<div id="igAiSettingsPanel" class="ig-ai-float-modal" hidden role="dialog" aria-modal="true" aria-label="Gemini API Key 與模式設定">
+  <div class="ig-ai-float-head">
+    <h3>⚙ API Key 與模式設定</h3>
+    <button type="button" id="igAiSettingsCloseBtn" class="ig-ai-icon-btn" aria-label="關閉設定視窗">✕</button>
+  </div>
+  <div class="ig-ai-float-body ig-ai-settings-body">
+    <label for="igGeminiKeyInput">Google Gemini API Key（選填）</label>
+    <div class="ig-key-row">
+      <input
+        type="password"
+        id="igGeminiKeyInput"
+        placeholder="{% if ig_ai_config.server_key_configured %}已偵測伺服器金鑰，留空即用或輸入個人 Key{% else %}貼上金鑰（留空則使用離線規則模式）{% endif %}"
+        autocomplete="off"
+        spellcheck="false"
+        maxlength="256"
+      />
+      <button type="button" id="igToggleKeyVisBtn" class="ig-mini-btn" aria-label="顯示或隱藏金鑰">👁️</button>
+      <button type="button" id="igClearKeyBtn" class="ig-mini-btn">清除</button>
+    </div>
+    <label class="ig-checkbox-line">
+      <input type="checkbox" id="igPersistKeySession" />
+      <span>在此分頁暫存金鑰（關閉分頁或登出自動清除）</span>
+    </label>
+    <label class="ig-checkbox-line">
+      <input type="checkbox" id="igForceLocalMode" />
+      <span>強制使用離線規則模式（不呼叫外部 Gemini API）</span>
+    </label>
+    <p class="ig-privacy-note">🔒 嚴格去識別化：絕不傳送帳號、Email、生日或 session_id；不讀取表單或會員資料列。</p>
+  </div>
+</div>

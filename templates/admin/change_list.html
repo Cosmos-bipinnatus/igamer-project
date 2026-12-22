@@ -1,18 +1,89 @@
 {% extends "admin/change_list.html" %}
+{% load admin_list ig_admin_tags %}
 
-{% block object-tools-items %}
-  {% if not is_popup %}
-  <li>
-    {% if opts.model_name == 'game' %}
-      <a href="{% url 'analytics_dashboard' %}?view=snap_games" class="ig-jump-dash-btn">📊 帶入遊戲健康度快照 ↗</a>
-    {% elif opts.model_name == 'uievent' %}
-      <a href="{% url 'analytics_dashboard' %}?view=snap_events" class="ig-jump-dash-btn">📊 帶入事件樣本快照 ↗</a>
-    {% elif opts.model_name == 'feedback' %}
-      <a href="{% url 'analytics_dashboard' %}?view=snap_feedback" class="ig-jump-dash-btn">📊 帶入回饋審閱快照 ↗</a>
-    {% else %}
-      <a href="{% url 'analytics_dashboard' %}" class="ig-jump-dash-btn">📊 帶入分析工作台 ↗</a>
-    {% endif %}
-  </li>
+{% block nav-breadcrumbs %}{% if is_popup %}{{ block.super }}{% endif %}{% endblock %}
+
+{% block content_title %}
+  {% if is_popup %}
+    {{ block.super }}
+  {% else %}
+  <section class="ig-module-header" aria-label="模組資訊與快捷操作">
+    <div class="ig-module-header-main">
+      {% if opts.model_name == 'game' %}
+        <h1>🕹️ 遊戲清單管理</h1>
+        <p class="ig-module-sub">管理遊戲基本資訊、封面漸層與三層年齡分級（<code>&gt;=12</code> 啟用防護）；僅白名單 HTML5 檔案會由同源 iframe 載入。</p>
+      {% elif opts.model_name == 'profile' or opts.model_name == 'user' %}
+        <h1>👥 會員與帳號管理</h1>
+        <nav class="ig-subtabs" aria-label="會員與帳號子分頁">
+          {% if perms.games.view_profile %}
+            <a href="{% url 'admin:games_profile_changelist' %}" class="ig-subtab{% if opts.model_name == 'profile' %} active{% endif %}">👤 會員年齡檔案</a>
+          {% endif %}
+          {% if perms.auth.view_user %}
+            <a href="{% url 'admin:auth_user_changelist' %}" class="ig-subtab{% if opts.model_name == 'user' %} active{% endif %}">🔐 帳號與員工權限</a>
+          {% endif %}
+        </nav>
+      {% elif opts.model_name == 'uievent' %}
+        <h1>🧾 行為事件原始紀錄 <span class="ig-badge ig-badge--amber">🔒 唯讀稽核</span></h1>
+        <p class="ig-module-sub">稽核資料禁止新增、修改或刪除；如需彙整趨勢與漏斗指標，可一鍵帶入分析工作台。</p>
+      {% elif opts.model_name == 'feedback' %}
+        <h1>📝 文字回饋原始紀錄 <span class="ig-badge ig-badge--amber">🔒 唯讀稽核</span></h1>
+        <p class="ig-module-sub">稽核資料禁止新增、修改或刪除；工作台快照與匯出 CSV 均會自動遮罩個資。</p>
+      {% else %}
+        <h1>{{ cl.opts.verbose_name_plural|capfirst }}</h1>
+      {% endif %}
+    </div>
+
+    <div class="ig-module-header-actions">
+      {% if opts.model_name == 'game' %}
+        <a href="{% url 'analytics_dashboard' %}?view=snap_games" class="ig-jump-dash-pill">📊 帶入遊戲健康度快照 ↗</a>
+      {% elif opts.model_name == 'uievent' and perms.games.view_uievent %}
+        <a href="{% url 'analytics_dashboard' %}?view=snap_events" class="ig-jump-dash-pill">📊 帶入事件樣本快照 ↗</a>
+      {% elif opts.model_name == 'feedback' and perms.games.view_feedback %}
+        <a href="{% url 'analytics_dashboard' %}?view=snap_feedback" class="ig-jump-dash-pill">📊 帶入回饋審閱快照 ↗</a>
+      {% else %}
+        <a href="{% url 'analytics_dashboard' %}" class="ig-jump-dash-pill">📊 返回營運分析 ↗</a>
+      {% endif %}
+      {% if has_add_permission %}
+        {# Note: non-popup changelists suppress {% block object-tools %} to avoid negative-margin overlap; extend header actions here if custom tools are added later. #}
+        <ul class="ig-header-object-tools">{% change_list_object_tools %}</ul>
+      {% endif %}
+    </div>
+  </section>
   {% endif %}
-  {{ block.super }}
+{% endblock %}
+
+{% block object-tools %}{% if is_popup %}{{ block.super }}{% endif %}{% endblock %}
+
+{% block search %}
+  {% if not is_popup and opts.model_name == 'game' or not is_popup and opts.model_name == 'uievent' or not is_popup and opts.model_name == 'feedback' %}
+    <div class="ig-search-filter-bar">
+      {% search_form cl %}
+      {% if cl.has_filters %}
+        {% inline_filter_dropdowns cl as ig_filters %}
+        <div class="ig-inline-filters" role="region" aria-label="篩選條件">
+          {% for flt in ig_filters %}
+            <label class="ig-filter-field">
+              <span class="ig-filter-field-label">{{ flt.title }}</span>
+              <select class="ig-filter-select" aria-label="依{{ flt.title }}篩選">
+                {% for c in flt.choices %}
+                  <option value="{{ c.query_string|iriencode }}"{% if c.selected %} selected{% endif %}>{{ c.display }}</option>
+                {% endfor %}
+              </select>
+            </label>
+          {% endfor %}
+          {% if cl.has_active_filters %}
+            <a href="{{ cl.clear_all_filters_qs }}" class="ig-filter-clear">✕ 清除篩選</a>
+          {% endif %}
+        </div>
+      {% endif %}
+    </div>
+  {% else %}
+    {{ block.super }}
+  {% endif %}
+{% endblock %}
+
+{% block filters %}
+  {% if is_popup or opts.model_name != 'game' and opts.model_name != 'uievent' and opts.model_name != 'feedback' %}
+    {{ block.super }}
+  {% endif %}
 {% endblock %}

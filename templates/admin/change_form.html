@@ -1,0 +1,47 @@
+{% extends "admin/change_form.html" %}
+{% load admin_urls %}
+
+{% block nav-breadcrumbs %}{% if is_popup %}{{ block.super }}{% endif %}{% endblock %}
+
+{% block content_title %}
+  {% if is_popup %}
+    {{ block.super }}
+  {% else %}
+  <section class="ig-module-header ig-module-header--compact" aria-label="表單資訊與快捷操作">
+    <div class="ig-module-header-main">
+      {% if has_view_permission or has_change_permission %}
+        <a href="{% url opts|admin_urlname:'changelist' %}" class="ig-back-link">← 返回{{ opts.verbose_name_plural }}</a>
+      {% endif %}
+      <h1>
+        {{ title }}{% if original %}：{{ original }}{% endif %}
+        {% if opts.model_name == 'uievent' or opts.model_name == 'feedback' %}
+          <span class="ig-badge ig-badge--amber">🔒 唯讀檢視</span>
+        {% endif %}
+      </h1>
+      {% if opts.model_name == 'profile' or opts.model_name == 'user' %}
+        <nav class="ig-subtabs" aria-label="會員與帳號子分頁">
+          {% if perms.games.view_profile %}
+            <a href="{% url 'admin:games_profile_changelist' %}" class="ig-subtab{% if opts.model_name == 'profile' %} active{% endif %}">👤 會員年齡檔案</a>
+          {% endif %}
+          {% if perms.auth.view_user %}
+            <a href="{% url 'admin:auth_user_changelist' %}" class="ig-subtab{% if opts.model_name == 'user' %} active{% endif %}">🔐 帳號與員工權限</a>
+          {% endif %}
+        </nav>
+      {% endif %}
+    </div>
+
+    <div class="ig-module-header-actions">
+      {% if opts.model_name == 'game' %}
+        {% if original and original.pk %}
+          <a href="/games/{{ original.pk }}/" target="_blank" rel="noopener noreferrer" class="ig-btn-outline ig-btn-sm">🌐 前台遊戲頁 ↗</a>
+        {% endif %}
+        <a href="{% url 'analytics_dashboard' %}?view=snap_games" class="ig-jump-dash-pill">📊 遊戲健康度快照 ↗</a>
+      {% elif opts.model_name == 'uievent' and perms.games.view_uievent %}
+        <a href="{% url 'analytics_dashboard' %}?view=snap_events" class="ig-jump-dash-pill">📊 事件樣本快照 ↗</a>
+      {% elif opts.model_name == 'feedback' and perms.games.view_feedback %}
+        <a href="{% url 'analytics_dashboard' %}?view=snap_feedback" class="ig-jump-dash-pill">📊 回饋審閱快照 ↗</a>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+{% endblock %}

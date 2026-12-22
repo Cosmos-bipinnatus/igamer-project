@@ -62,7 +62,12 @@ class AnalyticsTests(TestCase):
         self.post('/api/feedback/',{'page_id':'home','rating':'like','comment':'測試'})
         response=self.client.get('/admin/dashboard/'); self.assertEqual(response.status_code,200)
         self.assertEqual(response.context['total'],1); self.assertEqual(response.context['chart_data']['duration']['values'],[15.0]); self.assertEqual(response.context['likes'],1)
-        self.assertContains(self.client.get('/admin/'),'開啟使用者行為統計 Dashboard')
+        admin_root=self.client.get('/admin/')
+        self.assertEqual(admin_root.status_code,302)
+        self.assertEqual(admin_root['Location'],'/admin/dashboard/')
+        followed=self.client.get('/admin/',follow=True)
+        self.assertEqual(followed.status_code,200)
+        self.assertContains(followed,'ig-top-nav')
         self.assertEqual(self.client.get('/admin/games/uievent/add/').status_code,403)
         self.assertEqual(self.client.get('/admin/games/uievent/').status_code,200)
     def test_empty_dashboard(self):
@@ -345,9 +350,12 @@ class AdminAgentAndShellTests(TestCase):
             'ig-agent-welcome',
         ):
             self.assertNotIn(hidden_token, dash_html)
-        admin_index_html = self.client.get('/admin/').content.decode('utf-8')
+        admin_index_html = self.client.get('/admin/', follow=True).content.decode('utf-8')
         self.assertNotIn('ig-admin-sidebar', admin_index_html)
         self.assertNotIn('id="nav-sidebar"', admin_index_html)
+        game_list_html = self.client.get('/admin/games/game/').content.decode('utf-8')
+        self.assertNotIn('ig-admin-sidebar', game_list_html)
+        self.assertNotIn('id="nav-sidebar"', game_list_html)
 
         req2 = captured_requests[1]
         body2 = json.loads(req2.data.decode('utf-8'))
@@ -427,6 +435,207 @@ class AdminAgentAndShellTests(TestCase):
         body = r.json()
         self.assertEqual(body['actions'], [])
         self.assertIn('去識別化操作樣本', body['final_text'])
+
+    def test_unified_admin_shell_redirect_tabs_permissions_and_isolation(self):
+        from django.contrib.auth.models import Permission
+
+        # 1. Anonymous & non-staff get redirected to /admin/login/?next=/admin/
+        anon_root = self.client.get('/admin/')
+        self.assertEqual(anon_root.status_code, 302)
+        self.assertIn('/admin/login/', anon_root['Location'])
+
+        self.client.force_login(self.member)
+        member_root = self.client.get('/admin/')
+        self.assertEqual(member_root.status_code, 302)
+        self.assertIn('/admin/login/', member_root['Location'])
+
+        # 2. Staff /admin/ redirects to /admin/dashboard/, and /admin/overview/ does not exist
+        self.client.force_login(self.staff)
+        staff_root = self.client.get('/admin/')
+        self.assertEqual(staff_root.status_code, 302)
+        self.assertEqual(staff_root['Location'], '/admin/dashboard/')
+        self.assertEqual(self.client.get('/admin/overview/').status_code, 404)
+
+        # 3. Superuser sees all 5 tabs, floating AI FAB/widget (no inline Top Bar search), and new-tab frontend link across all pages
+        pages_to_check = [
+            '/admin/dashboard/',
+            '/admin/games/game/',
+            '/admin/games/profile/',
+            '/admin/auth/user/',
+            '/admin/games/uievent/',
+            '/admin/games/feedback/',
+        ]
+        for url in pages_to_check:
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200, f'Failed loading {url}')
+            html = resp.content.decode('utf-8')
+            self.assertIn('ig-top-nav', html)
+            for label in ('營運分析', '遊戲管理', '會員與帳號', '行為事件', '文字回饋'):
+                self.assertIn(label, html)
+            self.assertNotIn('id="ig-nav-agent-input"', html)
+            self.assertIn('id="igAiFab"', html)
+            self.assertIn('id="igAiWidget"', html)
+            self.assertIn('target="_blank"', html)
+            self.assertIn('rel="noopener noreferrer"', html)
+
+        # 4. Module headers, sub-tabs, read-only badges, snapshot links, and changeform framing
+        profile_html = self.client.get('/admin/games/profile/').content.decode('utf-8')
+        self.assertIn('ig-subtabs', profile_html)
+        self.assertIn('會員年齡檔案', profile_html)
+        self.assertIn('帳號與員工權限', profile_html)
+
+        user_html = self.client.get('/admin/auth/user/').content.decode('utf-8')
+        self.assertIn('ig-subtabs', user_html)
+
+        ev_html = self.client.get('/admin/games/uievent/').content.decode('utf-8')
+        self.assertIn('唯讀稽核', ev_html)
+        self.assertIn('view=snap_events', ev_html)
+
+        fb_html = self.client.get('/admin/games/feedback/').content.decode('utf-8')
+        self.assertIn('唯讀稽核', fb_html)
+        self.assertIn('view=snap_feedback', fb_html)
+
+        game_change_html = self.client.get(f'/admin/games/game/{self.game.pk}/change/').content.decode('utf-8')
+        self.assertIn('ig-module-header', game_change_html)
+        self.assertIn(f'href="/games/{self.game.pk}/"', game_change_html)
+        self.assertIn('target="_blank"', game_change_html)
+
+        # 5. Granular permissions on Top Bar tabs & sub-tabs
+        game_only_staff = User.objects.create_user('game_only', 'go@example.com', 'GameOnly!!123', is_staff=True)
+        game_only_staff.user_permissions.add(Permission.objects.get(codename='view_game'))
+        self.client.force_login(game_only_staff)
+        go_html = self.client.get('/admin/dashboard/').content.decode('utf-8')
+        nav_start = go_html.index('<nav class="ig-top-nav"')
+        nav_end = go_html.index('</nav>', nav_start)
+        go_nav = go_html[nav_start:nav_end]
+        self.assertIn('營運分析', go_nav)
+        self.assertIn('遊戲管理', go_nav)
+        self.assertNotIn('會員與帳號', go_nav)
+        self.assertNotIn('行為事件', go_nav)
+        self.assertNotIn('文字回饋', go_nav)
+        self.assertNotIn('href="/admin/games/uievent/"', go_html)
+        self.assertNotIn('href="/admin/games/feedback/"', go_html)
+        self.assertIn('view_game: true', go_html)
+        self.assertIn('view_uievent: false', go_html)
+        self.assertIn('view_feedback: false', go_html)
+
+        user_only_staff = User.objects.create_user('user_only', 'uo@example.com', 'UserOnly!!123', is_staff=True)
+        user_only_staff.user_permissions.add(Permission.objects.get(codename='view_user'))
+        self.client.force_login(user_only_staff)
+        uo_html = self.client.get('/admin/auth/user/').content.decode('utf-8')
+        self.assertIn('href="/admin/auth/user/"', uo_html)
+        self.assertNotIn('href="/admin/games/profile/"', uo_html)
+        self.assertNotIn('會員年齡檔案', uo_html)
+        self.assertIn('帳號與員工權限', uo_html)
+
+        # 6. Strict isolation on /admin/login/ and ?_popup=1
+        self.client.logout()
+        login_html = self.client.get('/admin/login/').content.decode('utf-8')
+        for forbidden in ('ig-top-nav', 'ig-module-header', 'id="igAiFab"', 'id="igAiWidget"', 'admin_shell.js'):
+            self.assertNotIn(forbidden, login_html)
+
+        self.client.force_login(self.staff)
+        popup_html = self.client.get('/admin/games/game/?_popup=1').content.decode('utf-8')
+        for forbidden in ('ig-top-nav', 'ig-module-header', 'id="igAiFab"', 'id="igAiWidget"', 'admin_shell.js'):
+            self.assertNotIn(forbidden, popup_html)
+
+    def test_inline_audit_filters_no_context_divider_and_light_topbar_tokens(self):
+        from pathlib import Path
+
+        self.client.force_login(self.staff)
+        Feedback.objects.create(page_id='home', rating='like', test_phase='peer_test', comment='不錯')
+        UIEvent.objects.create(
+            event_id='ev-inline-1',
+            session_id='sess-inline-1',
+            seq=1,
+            event_type='page_view',
+            page_id='home',
+            target_id='page',
+            occurred_at=timezone.now(),
+            test_phase='peer_test',
+            data={},
+        )
+
+        # Item 1: UIEvent and Feedback flatten filters into inline dropdowns, no right sidebar
+        fb_html = self.client.get('/admin/games/feedback/').content.decode('utf-8')
+        self.assertIn('ig-search-filter-bar', fb_html)
+        self.assertIn('class="ig-filter-select"', fb_html)
+        self.assertNotIn('id="changelist-filter"', fb_html)
+        for lbl in ('頁面', '評價', '測試階段', '提交時間'):
+            self.assertIn(f'aria-label="依{lbl}篩選"', fb_html)
+        self.assertIn('首頁／遊戲列表', fb_html)
+
+        ev_html = self.client.get('/admin/games/uievent/').content.decode('utf-8')
+        self.assertIn('ig-search-filter-bar', ev_html)
+        self.assertIn('class="ig-filter-select"', ev_html)
+        self.assertNotIn('id="changelist-filter"', ev_html)
+        for lbl in ('事件類型', '頁面', '發生時間', '測試階段'):
+            self.assertIn(f'aria-label="依{lbl}篩選"', ev_html)
+        self.assertIn('進入頁面', ev_html)
+
+        # Game changelist also flattens filters into inline dropdowns (no right sidebar)
+        # and integrates add button inside module header (no floating negative-margin object-tools)
+        game_html = self.client.get('/admin/games/game/').content.decode('utf-8')
+        self.assertIn('ig-search-filter-bar', game_html)
+        self.assertIn('class="ig-filter-select"', game_html)
+        self.assertNotIn('id="changelist-filter"', game_html)
+        self.assertIn('ig-header-object-tools', game_html)
+        self.assertIn('class="addlink"', game_html)
+        self.assertNotIn('<ul class="object-tools">', game_html)
+        for lbl in ('分類', '年齡分級', '遊玩狀態'):
+            self.assertIn(f'aria-label="依{lbl}篩選"', game_html)
+        self.assertIn('0+ 普通級', game_html)
+
+        # Popups stay isolated
+        ev_popup_html = self.client.get('/admin/games/uievent/?_popup=1').content.decode('utf-8')
+        self.assertNotIn('ig-search-filter-bar', ev_popup_html)
+        game_popup_html = self.client.get('/admin/games/game/?_popup=1').content.decode('utf-8')
+        self.assertNotIn('ig-search-filter-bar', game_popup_html)
+        self.assertNotIn('ig-header-object-tools', game_popup_html)
+
+        # Dashboard is full-width (no right igAgentPane, no rule-based insights box)
+        dash_html = self.client.get('/admin/dashboard/').content.decode('utf-8')
+        self.assertNotIn('id="igAgentPane"', dash_html)
+        self.assertNotIn('ig-rules-box', dash_html)
+        self.assertNotIn('規則式 UI/UX 自動診斷', dash_html)
+        self.assertIn('ig-workspace-pane--full', dash_html)
+
+        # History & Settings are standalone floating modals outside #igAiWidget
+        widget_start = dash_html.index('id="igAiWidget"')
+        widget_end = dash_html.index('</section>', widget_start)
+        widget_block = dash_html[widget_start:widget_end]
+        self.assertNotIn('id="igAiHistoryPanel"', widget_block)
+        self.assertNotIn('id="igAiSettingsPanel"', widget_block)
+        self.assertIn('id="igAiModalBackdrop"', dash_html)
+        self.assertIn('id="igAiHistoryPanel" class="ig-ai-float-modal"', dash_html)
+        self.assertIn('id="igAiSettingsPanel" class="ig-ai-float-modal"', dash_html)
+
+        # Item 2: No leftover context divider in dashboard JS/CSS
+        base_dir = Path(__file__).resolve().parent.parent
+        dash_js = (base_dir / 'static' / 'dashboard.js').read_text(encoding='utf-8')
+        dash_css = (base_dir / 'static' / 'dashboard.css').read_text(encoding='utf-8')
+        self.assertNotIn('已切換鎖定範圍', dash_js)
+        self.assertNotIn('ig-context-divider', dash_js)
+        self.assertNotIn('ig-context-divider', dash_css)
+
+        # Item 4: AI gateway system prompts prohibit LaTeX math
+        from games.agent_tools import AgentContext
+        from games.ai_gateway import _build_system_instruction
+
+        nav_prompt = _build_system_instruction(AgentContext(user=self.staff, agent_mode='global_nav'))
+        ana_prompt = _build_system_instruction(AgentContext(user=self.staff, agent_mode='context_analyst'))
+        self.assertIn('LaTeX', nav_prompt)
+        self.assertIn('LaTeX', ana_prompt)
+
+        # Item 3: Light theme Top Bar uses light surface token (#ffffff) & docked split mode rules exist
+        shell_css = (base_dir / 'static' / 'admin_shell.css').read_text(encoding='utf-8')
+        self.assertIn('html[data-theme="light"]', shell_css)
+        light_block = shell_css.split('html[data-theme="light"] {', 1)[1].split('}', 1)[0]
+        self.assertIn('--ig-topbar-bg: #ffffff;', light_block)
+        self.assertIn('--header-bg: #ffffff;', light_block)
+        self.assertIn('--ig-topbar-fg: #0f172a;', light_block)
+        self.assertIn('body.ig-admin-shell.ig-ai-docked #main', shell_css)
+        self.assertIn('padding-right: 440px;', shell_css)
 
 
 class BatchBHardeningTests(TestCase):

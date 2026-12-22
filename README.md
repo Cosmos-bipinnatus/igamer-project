@@ -23,12 +23,15 @@
 * **隱私零落盤設計**：不記錄帳號、密碼、Email 或完整搜尋關鍵字（搜尋僅記錄 `keyword_length` 與 `result_count`，並設 500ms 防抖）；可見停留時間 `page_duration` 會排除切換分頁或最小化的背景時段。
 * **網站使用回饋**：任何頁面底部皆可提交「按讚／倒讚」與 1–2000 字具體意見至 `POST /api/feedback/`。
 
-### 4. 2合1 統一管理後台、零 SQL 統計工作台與雙層級 Gemini Agent
-* **2合1 統一殼層與 S1 側邊欄**：覆寫 [templates/admin/base_site.html](templates/admin/base_site.html) 整合深色主題（首次開啟預設深色、保留右上角亮／暗／自動切換）、S1 可收合側邊欄（收合至 `64px` 時提供不裁切的 Portal 懸浮 Hint）與強化版 `ModelAdmin` 列表（封面漸層色塊、分級色徽章、可遊玩狀態與縮排 JSON 檢視）。
-* **Top Bar 全域快速導覽 Agent（`Ctrl+K`）**：常駐頂部列，依員工權限與關鍵字即時定位站內統計圖表、遊戲編輯頁與唯讀稽核紀錄。
-* **L2 左右互換工作台（`/admin/dashboard/`）**：
-  * **左側 58% 動態數據工作台**：提供免 SQL 時間（全部／今天／近 7 天／近 30 天）與測試階段篩選、6 張 KPI 指標卡、6 張預設圖表（每日事件與工作階段趨勢、**核心任務轉換漏斗**、事件類型排行、頁面熱度、停留時間含中位數、回饋統計）＋ 3 組脫敏脈絡快照（遊戲健康度、去識別化事件樣本、文字回饋審閱），以及一鍵複製摘要 JSON／下載 UTF-8 BOM CSV；若 Chart.js CDN 失效則自動展開全部 6 張 `table.chart-table`。
-  * **右側 42% 介面資訊分析副駕駛（Agent 2）**：嚴格鎖定左側當前顯示的視圖資料，在思考與 Tool Using 階段即時生成對應形狀的空白 Shimmer 骨架方塊；支援選填個人 **Google Gemini API Key**（或伺服器 `GEMINI_API_KEY`，後端固定使用驗證穩定之單一模型）；未填金鑰或開啟手動強制離線模式時自動降級為「離線規則模式」並支援跨視圖一鍵切換提案卡。
+### 4. 統一管理後台、全寬統計工作台與浮動 AI 助手
+* **統一 Top Bar 殼層（無 Left Bar）**：覆寫 [templates/admin/base_site.html](templates/admin/base_site.html)，`/admin/` 對已登入 staff 直接 `302` 導向 `/admin/dashboard/`（不外掛 `/admin/overview/`）。頂部導覽列提供 **5 個依員工權限動態顯示的一級分頁**（`📊 營運分析`、`🕹️ 遊戲管理`、`👥 會員與帳號`、`🧾 行為事件`、`📝 文字回饋`），支援深色／淺色／自動主題（`--ig-topbar-*`）與另開新分頁的「前台 ↗」連結。
+* **一致化 ModelAdmin 與單列下拉篩選**：`Game`、`Profile`、`User`、`UIEvent`、`Feedback` 共用統一 `.ig-module-header`、`Profile`/`User` 二級 Sub-tabs 與 `新增` 標頭膠囊鈕（修正 Django 負邊距跑版）；`Game`、`UIEvent`、`Feedback` 將右側 `#changelist-filter` 攤平至搜尋欄右側中文下拉選單，並維持與工作台快照的雙向快捷連結。
+* **100% 全寬數據工作台（`/admin/dashboard/`）**：提供免 SQL 時間（全部／今天／近 7 天／近 30 天）與測試階段篩選、6 張 KPI 指標卡、6 張預設圖表（每日事件與工作階段趨勢、**核心任務轉換漏斗**、事件類型排行、頁面熱度、停留時間含中位數、回饋統計）＋ 3 組脫敏脈絡快照（遊戲健康度、去識別化事件樣本、文字回饋審閱），以及一鍵複製摘要 JSON／下載 UTF-8 BOM CSV；若 Chart.js CDN 失效則自動展開全部 6 張 `table.chart-table`。
+* **右下角浮動／分割 AI 助手（`#igAiFab` + `#igAiWidget`）**：
+  * **兩種版面模式**：平時收合為右下角浮動視窗（`410×600px`），桌機 `>= 1121px` 點擊 `⤢` 切換為「左主畫面｜右 `440px` AI 對話」分割檢視；支援 **`Ctrl+K`** 開啟聚焦與 **`Esc`** 兩段式關閉。
+  * **單一輸入框自動路由**：在分析工作台可提問圖表／快照（`POST /admin/api/agent/analyze/` SSE 串流＋骨架屏＋證據卡）或直接下達導覽指令（`POST /admin/api/agent/nav/`）；在一般管理頁自動切換為「站內導覽模式」（不讀取表單或個資）。
+  * **獨立懸浮彈窗與近期 5 筆對話**：歷史紀錄（`🕒`，依帳號存於 `sessionStorage`，最多 5 筆、支援回放／單刪／清空）與選填 Gemini API Key 設定（`⚙`，後端鎖定單一驗證模型）皆為獨立置中懸浮彈窗（`.ig-ai-float-modal`），**登出自動清除金鑰與所有對話紀錄**。
+  * **安全排版**：AI 提示詞禁止輸出 LaTeX（改用 Unicode 符號），前端以零 `innerHTML` 的純 DOM `renderSafeMarkdown()` 渲染粗體、清單與行內 code。
 * **唯讀稽核保護**：`UIEvent` 與 `Feedback` 在 Django Admin 中全面禁止新增、修改與刪除，確保測試紀錄完整性。
 
 ---
@@ -60,12 +63,14 @@ igamer-project/
 │   ├── ai_gateway.py           # 零依賴 Gemini SSE Gateway 與離線規則降級引擎
 │   ├── admin_agent_views.py    # 後台 Agent API（nav JSON 與 analyze SSE）
 │   ├── admin.py                # 視覺強化版 Game/Profile 管理與唯讀 UIEvent/Feedback
-│   ├── tests.py                # 28 個自動化單元測試（核心功能、行為分析、安全強化與 Agent）
+│   ├── templatetags/
+│   │   └── ig_admin_tags.py    # 中文下拉篩選 inline_filter_dropdowns 與安全 AI 設定旗標
+│   ├── tests.py                # 30 個自動化單元測試（核心功能、行為分析、安全強化、統一後台與 Agent）
 │   └── management/commands/
 │       └── seed_games.py       # 冪等寫入 5 款範例遊戲資料
 ├── games_assets/               # 獨立 HTML5 遊戲檔（2048, ice_and_fire, rolling_ball）
 ├── static/                     # main.js, tracker.js, feedback.js, admin_shell.*, dashboard.*, style.css
-├── templates/                  # index.html 與 admin/ (base_site.html, index.html, login.html, change_list.html, dashboard.html)
+├── templates/                  # index.html 與 admin/ (base_site, login, change_list, change_form, dashboard, includes/ig_ai_widget)
 ├── build.sh                    # Render 建置腳本（install, collectstatic, migrate, seed_games）
 ├── ARCHITECTURE.md             # 完整系統架構、Workflows、Dataflow 與技術債分析
 ├── AGENTS.md                   # AI 開發代理工作指南與系統不變量
@@ -91,11 +96,11 @@ igamer-project/
 | | `POST /api/auth/logout/` | 會員登出 |
 | **遙測與回饋** | `POST /api/events/` | 接收 `UIEvent`（欄位白名單過濾與 `event_id` 冪等去重） |
 | | `POST /api/feedback/` | 接收網站使用回饋（`like` / `dislike` 與 1–2000 字意見） |
-| **管理後台** | `GET /admin/` | 2合1 統一殼層 Django Admin 管理後台 |
-| | `GET /admin/dashboard/` | L2 左右互換行為統計工作台與 AI 介面分析副駕駛（限 staff） |
+| **管理後台** | `GET /admin/` | 自動 `302` 導向 `/admin/dashboard/`（保留 CSRF Cookie；未登入導向 `/admin/login/`） |
+| | `GET /admin/dashboard/` | 100% 全寬行為統計工作台（限 staff，搭配右下角浮動／分割 AI 助手） |
 | | `GET /admin/dashboard/export/feedback/` | 匯出全量去識別化回饋 CSV（限具 `view_feedback` 權限） |
-| | `POST /admin/api/agent/nav/` | Top Bar Agent 1 全域快速導覽 API（限 staff） |
-| | `POST /admin/api/agent/analyze/` | 右側 Agent 2 範圍鎖定介面分析 SSE／JSON API（限 staff） |
+| | `POST /admin/api/agent/nav/` | 站內全域快速導覽 API（限 staff，依權限回傳白名單連結） |
+| | `POST /admin/api/agent/analyze/` | 範圍鎖定介面分析 SSE／JSON API（限 staff，嚴格去識別化） |
 
 ---
 
@@ -125,9 +130,10 @@ py -3.12 -m venv .venv
 
 ### 執行自動化測試
 
-> ⚠️ **注意**：請確認 `.env` 未指向正式 Neon PostgreSQL（或先使用本機 SQLite），再執行測試以免操作到雲端資料庫。
+> ⚠️ **注意**：執行測試時請顯式指定記憶體 SQLite，避免誤動 `.env` 中的正式 Neon PostgreSQL。
 
 ```powershell
+$env:DATABASE_URL='sqlite:///:memory:'
 .\.venv\Scripts\python.exe manage.py test
 ```
 
@@ -141,7 +147,7 @@ py -3.12 -m venv .venv
 * `SECRET_KEY=<隨機產生的安全長字串>`（非 `DEBUG` 模式下不可沿用預設值）
 * `DATABASE_URL=postgresql://USER:PASSWORD@HOST/DB?sslmode=require`（由 Neon Console 取得）
 * `ALLOWED_HOSTS=<正式網域>`（Render 環境會自動納入 `RENDER_EXTERNAL_HOSTNAME`）
-* *(選填)* `GEMINI_API_KEY=<Google AI Studio 金鑰>` 與 `GEMINI_DEFAULT_MODEL=gemini-4-hydrogen`（未設定仍可正常使用所有後台功能與離線規則模式，亦支援後台介面即時選填個人金鑰）
+* *(選填)* `GEMINI_API_KEY=<Google AI Studio 金鑰>`（後端鎖定單一驗證穩定模型 `gemini-3.5-flash-lite`；未設定仍可正常使用所有後台功能與離線規則模式，亦支援後台設定彈窗即時選填個人金鑰）
 
 若將資料庫切換至 Neon，需重新於該環境執行遷移、種子資料與建立管理員（原 SQLite 帳號不會自動遷移）：
 ```powershell
@@ -162,4 +168,4 @@ py -3.12 -m venv .venv
 * **測試階段區分**：日常開發與功能驗證請選擇 `self_test`（建議於本機 SQLite 執行）；正式線上同儕互訪請選擇 `peer_test`，避免自測數據混入正式同儕分析。
 * **事件計數與工作階段**：儀表板的「總事件數」與「工作階段數（`session_id`）」不等同於不重複真人使用者數；重新開啟分頁或重新啟動測試會產生新的 `session_id`。
 * **可見時間口徑**：`page_duration` 記錄的是每個可見區段（`visible_ms`）的平均秒數，不等於完整造訪時長或滿意度，應搭配按讚／倒讚回饋與文字意見判讀。
-* **回饋篩選限制**：`Feedback` 資料表未包含 `test_phase` 欄位，因此在 Dashboard 切換測試階段時，僅行為事件與前四張圖表會依階段過濾，回饋區塊一律顯示全部紀錄。
+* **回饋篩選限制**：`Feedback` 資料表已支援 `test_phase` 與 `game_id` 欄位；Dashboard 切換測試階段時會同步套用至行為事件與已標記階段之回饋（早期未標記階段之舊回饋僅於「全部階段」顯示）。

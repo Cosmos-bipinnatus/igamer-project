@@ -3,7 +3,7 @@
 
 {% block responsive %}
   {{ block.super }}
-  <link rel="stylesheet" href="{% static 'dashboard.css' %}">
+  <link rel="stylesheet" href="{% static 'dashboard.css' %}?v=20261226">
 {% endblock %}
 
 {% block nav-breadcrumbs %}{% endblock %}
@@ -85,16 +85,8 @@
     </div>
   </header>
 
-  <!-- 窄螢幕切換鈕（<=1100px 顯示） -->
-  <div class="ig-mobile-pane-tabs" role="tablist" aria-label="工作台與 AI 切換">
-    <button type="button" class="ig-pane-tab active" data-pane-target="workspace" role="tab" aria-selected="true">📊 數據工作台</button>
-    <button type="button" class="ig-pane-tab" data-pane-target="agent" role="tab" aria-selected="false">✨ AI 分析副駕駛</button>
-  </div>
-
-  <!-- L2 左右互換分割畫布：左 58% 動態數據工作台 ｜ 右 42% Agent 2 介面分析副駕駛 -->
-  <div class="ig-split-layout">
-    <!-- 左側 58%：動態數據工作台 -->
-    <section class="ig-workspace-pane" id="igWorkspacePane" aria-label="動態數據工作台">
+  <!-- 100% 全寬數據工作台（AI 助手統一由右下角浮動視窗開啟） -->
+  <section class="ig-workspace-pane ig-workspace-pane--full" id="igWorkspacePane" aria-label="動態數據工作台">
       <div class="ig-view-switcher" role="tablist" aria-label="工作台視圖切換">
         <div class="ig-view-group">
           <span class="ig-view-group-tag">📊 統計圖表</span>
@@ -196,7 +188,9 @@
               <h2>遊戲目錄健康度與互動快照</h2>
               <p class="ig-plain-hint">💡 展示每款遊戲的沙盒檔案健康度與在當前篩選條件下的互動轉換次數（單位：次）。</p>
             </div>
-            <a href="{% url 'admin:games_game_changelist' %}" class="ig-mini-link">前往完整遊戲管理 ↗</a>
+            {% if perms.games.view_game or perms.games.change_game %}
+              <a href="{% url 'admin:games_game_changelist' %}" class="ig-mini-link">前往完整遊戲管理 ↗</a>
+            {% endif %}
           </div>
           <div class="table-scroll">
             <table class="ig-snap-table">
@@ -309,97 +303,15 @@
             </table>
           </div>
         </article>
-
-        <!-- 規則式自動診斷條（免 API Key 永久提供） -->
-        <section class="ig-rules-box" aria-label="規則式 UI/UX 自動診斷">
-          <h3>🧭 規則式 UI/UX 自動診斷（免 API Key）</h3>
-          <div class="ig-insight-list">
-            {% for item in insight_cards %}
-              <div class="ig-insight-item ig-insight--{{ item.kind }}">
-                <strong>{{ item.title }}</strong>
-                <p>{{ item.text }}</p>
-              </div>
-            {% endfor %}
-          </div>
-        </section>
       </div>
     </section>
-
-    <!-- 右側 42%：Agent 2 目前介面資訊分析副駕駛 -->
-    <aside class="ig-agent-pane" id="igAgentPane" aria-label="目前介面資訊分析副駕駛">
-      <div class="ig-agent-head">
-        <div>
-          <h2>✨ 介面資訊分析副駕駛</h2>
-          <div class="ig-agent-badges">
-            <span id="igAgentScopeBadge" class="ig-badge ig-badge--sky">🔒 鎖定：每日趨勢</span>
-            <span id="igAgentModeBadge" class="ig-badge {% if ai_config.server_key_configured %}ig-badge--green{% else %}ig-badge--slate{% endif %}">
-              {% if ai_config.server_key_configured %}✨ 伺服器 Gemini 就緒{% else %}🧭 離線規則模式{% endif %}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <details class="ig-gemini-drawer" id="igGeminiDrawer">
-        <summary>
-          <span>🔑 選填 Gemini API Key 設定</span>
-        </summary>
-        <div class="ig-gemini-body">
-          <label for="igGeminiKeyInput">Google Gemini API Key（選填）</label>
-          <div class="ig-key-row">
-            <input
-              type="password"
-              id="igGeminiKeyInput"
-              placeholder="{% if ai_config.server_key_configured %}已偵測伺服器金鑰，留空即用或輸入個人 Key{% else %}貼上金鑰（留空則使用離線規則模式）{% endif %}"
-              autocomplete="off"
-              spellcheck="false"
-              maxlength="256"
-            />
-            <button type="button" id="igToggleKeyVisBtn" class="ig-mini-btn" aria-label="顯示或隱藏金鑰">👁️</button>
-            <button type="button" id="igClearKeyBtn" class="ig-mini-btn">清除</button>
-          </div>
-          <label class="ig-checkbox-line">
-            <input type="checkbox" id="igPersistKeySession" />
-            <span>在此分頁暫存金鑰（跨重新整理保留，關閉分頁或登出即自動清除）</span>
-          </label>
-          <label class="ig-checkbox-line">
-            <input type="checkbox" id="igForceLocalMode" />
-            <span>強制使用離線規則模式（不呼叫外部 Gemini API）</span>
-          </label>
-          <p class="ig-privacy-note">🔒 嚴格去識別化：絕不傳送帳號、Email、生日或 session_id；使用免費層級 API 時供應商可能留存對話輸入以改善服務。</p>
-        </div>
-      </details>
-
-      <div id="igAgentQuickPrompts" class="ig-agent-prompts" aria-label="快捷分析提問"></div>
-
-      <div id="igAgentMessages" class="ig-agent-messages" aria-live="polite"></div>
-
-      <form id="igAgentForm" class="ig-agent-input-bar">
-        <textarea
-          id="igAgentInput"
-          rows="2"
-          maxlength="800"
-          placeholder="針對左側目前顯示的圖表或資料提問…"
-          aria-label="向分析副駕駛提問"
-        ></textarea>
-        <div class="ig-agent-submit-row">
-          <small id="igAgentHintText">按 Enter 送出（Shift+Enter 換行）</small>
-          <div class="ig-agent-btn-group">
-            <button type="button" id="igAgentStopBtn" class="ig-mini-btn" hidden>⏹ 停止</button>
-            <button type="submit" id="igAgentSendBtn" class="ig-btn-primary">送出分析</button>
-          </div>
-        </div>
-      </form>
-    </aside>
-  </div>
 </div>
 
 {{ chart_data|json_script:'analytics-data' }}
 {{ export_summary|json_script:'analytics-export-summary' }}
-{{ ai_config|json_script:'analytics-ai-config' }}
 <script>
-  window.IG_AGENT_ANALYZE_URL = "{% url 'admin_agent_analyze' %}";
   window.IG_EXPORT_FEEDBACK_CSV_URL = "{% url 'analytics_export_feedback_csv' %}";
 </script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous" onerror="window.__igChartLoadFailed=true"></script>
-<script src="{% static 'dashboard.js' %}"></script>
+<script src="{% static 'dashboard.js' %}?v=20261226"></script>
 {% endblock %}

@@ -1,5 +1,5 @@
 {% extends "admin/base.html" %}
-{% load i18n static %}
+{% load i18n static ig_admin_tags %}
 
 {% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | i-Gamer 管理後台{% endblock %}
 
@@ -12,7 +12,7 @@
 
 {% block responsive %}
   {{ block.super }}
-  <link rel="stylesheet" href="{% static 'admin_shell.css' %}">
+  <link rel="stylesheet" href="{% static 'admin_shell.css' %}?v=20261227">
 {% endblock %}
 
 {% block header %}
@@ -20,45 +20,34 @@
   <header id="header" class="ig-topbar">
     <div class="ig-topbar-left">
       <div id="branding" class="ig-brand">
-        <a href="{% url 'admin:index' %}" class="ig-brand-link">
+        <a href="{% url 'analytics_dashboard' %}" class="ig-brand-link">
           <span class="ig-brand-logo" aria-hidden="true">🎮</span>
           <span class="ig-brand-text">
             <strong>i-Gamer</strong>
-            <small>管理中控台</small>
+            <small>管理後台</small>
           </span>
         </a>
       </div>
     </div>
 
-    <div class="ig-topbar-center">
-      <div class="ig-nav-agent" id="ig-nav-agent">
-        <form id="ig-nav-agent-form" class="ig-nav-agent-form" autocomplete="off">
-          <span class="ig-agent-badge" aria-hidden="true">✨ 導覽 Agent</span>
-          <input
-            type="search"
-            id="ig-nav-agent-input"
-            class="ig-nav-agent-input"
-            placeholder="輸入想找的頁面、遊戲或數據（Ctrl+K）…"
-            aria-label="全域快速導覽 Agent"
-            maxlength="200"
-          />
-          <button type="submit" class="ig-nav-agent-btn">前往</button>
-        </form>
-        <div id="ig-nav-agent-popover" class="ig-nav-agent-popover" hidden role="region" aria-label="快速導覽結果">
-          <div class="ig-nav-agent-chips">
-            <button type="button" class="ig-quick-chip" data-nav-query="轉換漏斗分析">🧭 轉換漏斗</button>
-            <button type="button" class="ig-quick-chip" data-nav-query="查看同儕測試倒讚回饋">👎 同儕倒讚</button>
-            <button type="button" class="ig-quick-chip" data-nav-query="新增或編輯遊戲">🕹️ 遊戲管理</button>
-            <button type="button" class="ig-quick-chip" data-nav-query="行為事件唯讀紀錄">🧾 行為事件</button>
-          </div>
-          <div id="ig-nav-agent-results" class="ig-nav-agent-results"></div>
-        </div>
-      </div>
-    </div>
+    <nav class="ig-top-nav" aria-label="管理後台主要分頁">
+      <a href="{% url 'analytics_dashboard' %}" class="ig-top-tab{% if '/admin/dashboard/' in request.path %} active{% endif %}">📊 營運分析</a>
+      {% if perms.games.view_game or perms.games.change_game %}
+        <a href="{% url 'admin:games_game_changelist' %}" class="ig-top-tab{% if '/admin/games/game/' in request.path %} active{% endif %}">🕹️ 遊戲管理</a>
+      {% endif %}
+      {% if perms.games.view_profile or perms.auth.view_user %}
+        <a href="{% if perms.games.view_profile %}{% url 'admin:games_profile_changelist' %}{% else %}{% url 'admin:auth_user_changelist' %}{% endif %}" class="ig-top-tab{% if '/admin/games/profile/' in request.path or '/admin/auth/user/' in request.path %} active{% endif %}">👥 會員與帳號</a>
+      {% endif %}
+      {% if perms.games.view_uievent %}
+        <a href="{% url 'admin:games_uievent_changelist' %}" class="ig-top-tab{% if '/admin/games/uievent/' in request.path %} active{% endif %}" title="行為事件原始紀錄（唯讀稽核）">🧾 行為事件</a>
+      {% endif %}
+      {% if perms.games.view_feedback %}
+        <a href="{% url 'admin:games_feedback_changelist' %}" class="ig-top-tab{% if '/admin/games/feedback/' in request.path %} active{% endif %}" title="文字回饋原始紀錄（唯讀稽核）">📝 文字回饋</a>
+      {% endif %}
+    </nav>
 
     <div id="user-tools" class="ig-topbar-right">
-      <a href="{% url 'analytics_dashboard' %}" class="ig-top-pill{% if '/admin/dashboard/' in request.path %} active{% endif %}">📊 分析工作台</a>
-      <a href="/" class="ig-top-link">前台</a>
+      <a href="/" class="ig-top-link" target="_blank" rel="noopener noreferrer">前台 ↗</a>
       {% include "admin/color_theme_toggle.html" %}
       <span class="ig-user-chip" title="{{ user.get_username }}">{{ user.get_username }}</span>
       <form id="logout-form" method="post" action="{% url 'admin:logout' %}">
@@ -79,7 +68,7 @@
     </div>
     {% if not is_popup %}
       <div class="ig-topbar-right">
-        <a href="/" class="ig-top-link">返回前台</a>
+        <a href="/" class="ig-top-link" target="_blank" rel="noopener noreferrer">返回前台 ↗</a>
         {% include "admin/color_theme_toggle.html" %}
       </div>
     {% endif %}
@@ -92,10 +81,20 @@
 {% block extrabody %}
   {{ block.super }}
   {% if not is_popup and has_permission and user.is_active and user.is_staff %}
+    {% ig_ai_ui_config as ig_ai_config %}
+    {% include "admin/includes/ig_ai_widget.html" %}
+    {{ ig_ai_config|json_script:'ig-admin-ai-config' }}
     <script>
       window.IG_AGENT_NAV_URL = "{% url 'admin_agent_nav' %}";
+      window.IG_AGENT_ANALYZE_URL = "{% url 'admin_agent_analyze' %}";
       window.IG_IS_DASHBOARD = {% if chart_data %}true{% else %}false{% endif %};
+      window.IG_ADMIN_USER = "{{ user.get_username|escapejs }}";
+      window.IG_ADMIN_PERMS = {
+        view_game: {% if perms.games.view_game or perms.games.change_game %}true{% else %}false{% endif %},
+        view_uievent: {% if perms.games.view_uievent %}true{% else %}false{% endif %},
+        view_feedback: {% if perms.games.view_feedback %}true{% else %}false{% endif %}
+      };
     </script>
-    <script src="{% static 'admin_shell.js' %}" defer></script>
+    <script src="{% static 'admin_shell.js' %}?v=20261227" defer></script>
   {% endif %}
 {% endblock %}

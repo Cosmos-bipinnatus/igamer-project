@@ -6,9 +6,10 @@ import re
 from django.contrib import admin
 from django.contrib.admin.views.decorators import staff_member_required
 from django.http import HttpResponse, JsonResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
 from .agent_tools import VIEW_CATALOG
@@ -171,6 +172,12 @@ def receive_feedback(request):
         game_id=game_id,
     )
     return JsonResponse({'success': True, 'id': feedback.pk})
+
+
+@staff_member_required
+@ensure_csrf_cookie
+def admin_index_redirect(request):
+    return redirect('analytics_dashboard')
 
 
 @staff_member_required

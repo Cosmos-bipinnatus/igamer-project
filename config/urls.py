@@ -8,6 +8,7 @@ urlpatterns = [
     path('admin/api/agent/analyze/', admin_agent_views.agent_analyze_api, name='admin_agent_analyze'),
     path('api/events/', analytics.receive_event, name='receive_event'),
     path('api/feedback/', analytics.receive_feedback, name='receive_feedback'),
+    path('admin/', analytics.admin_index_redirect, name='admin_root_redirect'),
     path('admin/', admin.site.urls),
     path('', views.home, name='home'),
     path('games/<int:pk>/', views.detail, name='detail'),
