@@ -331,7 +331,7 @@ class AdminAgentAndShellTests(TestCase):
         self.assertEqual(body1['generationConfig']['thinkingConfig']['thinkingLevel'], 'LOW')
         self.assertNotIn('thinkingBudget', body1['generationConfig']['thinkingConfig'])
 
-        # Verify UI never exposes specific model IDs or thinking selector
+        # Verify UI never exposes specific model IDs or thinking selector, and removes left sidebar & lock banners
         dash_html = self.client.get('/admin/dashboard/').content.decode('utf-8')
         for hidden_token in (
             'gemini-3.5-flash-lite',
@@ -339,8 +339,15 @@ class AdminAgentAndShellTests(TestCase):
             'gemini-3.8-flash',
             'igGeminiModelSelect',
             'igThinkingLevelSelect',
+            'ig-admin-sidebar',
+            'id="nav-sidebar"',
+            '嚴格範圍鎖定模式',
+            'ig-agent-welcome',
         ):
             self.assertNotIn(hidden_token, dash_html)
+        admin_index_html = self.client.get('/admin/').content.decode('utf-8')
+        self.assertNotIn('ig-admin-sidebar', admin_index_html)
+        self.assertNotIn('id="nav-sidebar"', admin_index_html)
 
         req2 = captured_requests[1]
         body2 = json.loads(req2.data.decode('utf-8'))

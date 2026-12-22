@@ -247,7 +247,7 @@ def dashboard(request):
         {
             **admin.site.each_context(request),
             'title': 'i-Gamer 行為分析與 AI 工作台',
-            'is_nav_sidebar_enabled': True,
+            'is_nav_sidebar_enabled': False,
             'initial_view': initial_view,
             'ai_config': ai_config,
             'view_catalog': VIEW_CATALOG,

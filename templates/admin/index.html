@@ -1,10 +1,6 @@
 {% extends 'admin/index.html' %}
 
-{% block nav-sidebar %}
-  {% if not is_popup and has_permission and user.is_active and user.is_staff %}
-    {% include "admin/includes/ig_sidebar.html" %}
-  {% endif %}
-{% endblock %}
+{% block nav-sidebar %}{% endblock %}
 
 {% block content %}
 <section class="ig-index-hero" aria-label="i-Gamer 營運中控台入口">

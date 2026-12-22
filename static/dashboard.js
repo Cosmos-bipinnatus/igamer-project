@@ -336,13 +336,6 @@
   });
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
-  // Resize charts on sidebar toggle or container resize
-  window.addEventListener('ig:sidebar-toggled', () => {
-    setTimeout(() => {
-      Object.values(state.charts).forEach(({ chart }) => chart && chart.resize());
-    }, 220);
-  });
-
   // 2. View Switcher + Strict Context Binding with Agent 2
   const scopeBadge = document.getElementById('igAgentScopeBadge');
   const promptContainer = document.getElementById('igAgentQuickPrompts');
@@ -378,7 +371,6 @@
       (b) => b.getAttribute('data-view-id') === viewId
     );
     if (!btn) return;
-    const prevKey = getContextKey();
 
     state.viewId = viewId;
     state.viewType = btn.getAttribute('data-view-type') || 'chart';
@@ -386,16 +378,6 @@
     document.querySelectorAll('.ig-view-btn').forEach((b) => {
       b.classList.toggle('active', b.getAttribute('data-view-id') === viewId);
     });
-
-    // Sync left S1 sidebar active item
-    const sidebarLinks = document.querySelectorAll('#ig-admin-sidebar [data-dash-view]');
-    if (sidebarLinks.length) {
-      sidebarLinks.forEach((el) => {
-        const target = el.getAttribute('data-dash-view');
-        const isFeedbackMatch = viewId === 'feedback' && target === 'snap_feedback';
-        el.classList.toggle('active', target === viewId || isFeedbackMatch);
-      });
-    }
 
     // Sync top filter pills ?view= parameter so clicking time/phase preserves active view
     document.querySelectorAll('.ig-filter-pill').forEach((pill) => {
@@ -436,15 +418,6 @@
     updateScopeBadge();
     renderQuickPrompts();
 
-    const newKey = getContextKey();
-    if (prevKey !== newKey && msgContainer) {
-      const div = document.createElement('div');
-      div.className = 'ig-context-divider';
-      div.textContent = `已切換鎖定範圍：${VIEW_LABELS[viewId] || viewId}`;
-      msgContainer.appendChild(div);
-      msgContainer.scrollTop = msgContainer.scrollHeight;
-    }
-
     // Update URL query ?view= without reload
     try {
       const url = new URL(window.location.href);
@@ -463,10 +436,6 @@
 
   // Initial view setup
   switchWorkspaceView(state.viewId, false);
-  // Remove redundant initial divider created by switchWorkspaceView on load
-  if (msgContainer) {
-    msgContainer.querySelectorAll('.ig-context-divider').forEach((el) => el.remove());
-  }
 
   // Mobile pane tabs (<=1100px)
   document.querySelectorAll('.ig-pane-tab').forEach((tab) => {

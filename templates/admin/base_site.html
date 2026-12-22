@@ -19,7 +19,6 @@
   {% if not is_popup and has_permission and user.is_active and user.is_staff %}
   <header id="header" class="ig-topbar">
     <div class="ig-topbar-left">
-      <button type="button" id="ig-mobile-menu-btn" class="ig-icon-btn ig-mobile-only" aria-label="開啟導覽選單" aria-expanded="false">☰</button>
       <div id="branding" class="ig-brand">
         <a href="{% url 'admin:index' %}" class="ig-brand-link">
           <span class="ig-brand-logo" aria-hidden="true">🎮</span>
@@ -88,17 +87,11 @@
   {% endif %}
 {% endblock %}
 
-{% block nav-sidebar %}
-  {% if not is_popup and has_permission and user.is_active and user.is_staff %}
-    {% include "admin/includes/ig_sidebar.html" %}
-  {% endif %}
-{% endblock %}
+{% block nav-sidebar %}{% endblock %}
 
 {% block extrabody %}
   {{ block.super }}
   {% if not is_popup and has_permission and user.is_active and user.is_staff %}
-    <div id="ig-sidebar-backdrop" class="ig-sidebar-backdrop" hidden></div>
-    <div id="ig-sidebar-tooltip" class="ig-sidebar-tooltip" role="tooltip" hidden></div>
     <script>
       window.IG_AGENT_NAV_URL = "{% url 'admin_agent_nav' %}";
       window.IG_IS_DASHBOARD = {% if chart_data %}true{% else %}false{% endif %};
