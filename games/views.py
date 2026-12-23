@@ -37,11 +37,6 @@ _GAME_FRAME_CSP = (
 )
 
 
-def age(birthdate):
-    today = timezone.localdate()
-    return today.year - birthdate.year - ((today.month, today.day) < (birthdate.month, birthdate.day))
-
-
 def viewer(request):
     if not request.user.is_authenticated:
         return None
@@ -193,7 +188,7 @@ def api_access(request, pk):
     return JsonResponse({'allowed': granted, 'error': message}, status=200 if granted else 403)
 
 
-def parse_json_or_error(request, max_bytes=16_384, error_payload=None):
+def parse_json_or_error(request, max_bytes=16_384, error_payload=None, require_dict=False):
     body = request.body or b''
     if len(body) > max_bytes:
         payload = error_payload(False, '請求內容超過大小上限') if error_payload else {'error': '請求內容超過大小上限'}
@@ -203,14 +198,10 @@ def parse_json_or_error(request, max_bytes=16_384, error_payload=None):
     except (UnicodeError, ValueError):
         payload = error_payload(False, '資料格式錯誤') if error_payload else {'error': '資料格式錯誤'}
         return None, JsonResponse(payload, status=400)
+    if require_dict and not isinstance(parsed, dict):
+        payload = error_payload(False, '請求主體必須為 JSON 物件') if error_payload else {'error': '請求主體必須為 JSON 物件'}
+        return None, JsonResponse(payload, status=400)
     return parsed, None
-
-
-def parse_json(request, max_bytes=16_384):
-    parsed, err = parse_json_or_error(request, max_bytes=max_bytes)
-    if err is not None:
-        return None
-    return parsed
 
 
 @require_POST

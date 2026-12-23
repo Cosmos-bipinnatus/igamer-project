@@ -2,43 +2,63 @@
 <html lang="zh-TW">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>翻滾小球 HTML5</title>
 <style>
-  body { margin: 0; background: #0b0f19; color: #fff; font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; overflow: hidden; }
-  canvas { background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%); border: 2px solid #38bdf8; border-radius: 12px; box-shadow: 0 0 25px rgba(56,189,248,0.25); }
-  .hud { position: absolute; top: 16px; display: flex; gap: 30px; font-size: 18px; font-weight: bold; color: #38bdf8; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; background: #0b0f19; color: #f3f4f6; font-family: 'Segoe UI', 'PingFang TC', 'Microsoft JhengHei', sans-serif; overflow: hidden; user-select: none; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 8px 12px; gap: 8px; }
+  .hud { width: 100%; max-width: 700px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 6px 12px; background: #18202c; border: 1px solid #374151; border-radius: 10px; font-size: 16px; font-weight: bold; color: #38bdf8; }
+  .stage { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+  canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; aspect-ratio: 700 / 420; background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%); border: 2px solid #38bdf8; border-radius: 12px; box-shadow: 0 0 25px rgba(56,189,248,0.25); display: block; cursor: pointer; }
 </style>
 </head>
 <body>
   <div class="hud">
     <div>分數：<span id="score">0</span></div>
-    <div style="color:#9ca3af; font-size:14px; font-weight:normal;">操作：[A][D] 或 [←][→] 左右閃避紅色炸藥塊 ｜ [空白鍵] 重新開始</div>
+    <div style="color:#9ca3af; font-size:13px; font-weight:normal;">操作：[A][D] 或 [←][→] 左右閃避紅色炸藥塊 ｜ [空白鍵] / [R] 重新開始</div>
   </div>
-  <canvas id="gameCanvas" width="700" height="420"></canvas>
+  <div class="stage">
+    <canvas id="gameCanvas" width="700" height="420"></canvas>
+  </div>
 
 <script>
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
 const scoreEl = document.getElementById('score');
 
+const PREVENT_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', ' ']);
 let ball = { x: 350, y: 360, r: 18, speed: 6, dx: 0 };
 let obstacles = [];
 let score = 0;
 let gameOver = false;
 let frame = 0;
 
+window.addEventListener('pointerdown', () => {
+  window.focus();
+  if (gameOver) resetGame();
+});
+window.addEventListener('blur', () => { ball.dx = 0; });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) ball.dx = 0;
+});
+
 window.addEventListener('keydown', e => {
+  if (PREVENT_KEYS.has(e.key) || PREVENT_KEYS.has(e.code)) {
+    e.preventDefault();
+  }
   if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') ball.dx = -ball.speed;
   if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') ball.dx = ball.speed;
-  if (e.code === 'Space' && gameOver) resetGame();
+  if ((e.code === 'Space' || e.code === 'KeyR') && gameOver) resetGame();
 });
 window.addEventListener('keyup', e => {
   if (['ArrowLeft','ArrowRight','a','A','d','D'].includes(e.key)) ball.dx = 0;
 });
 
 function resetGame() {
-  ball.x = 350; obstacles = []; score = 0; frame = 0; gameOver = false;
+  ball.x = 350; ball.dx = 0; obstacles = []; score = 0; frame = 0; gameOver = false;
   scoreEl.textContent = score;
+  window.focus();
   loop();
 }
 
@@ -52,7 +72,7 @@ function loop() {
     ctx.fillText('💥 撞上障礙物！遊戲結束', canvas.width / 2, canvas.height / 2 - 10);
     ctx.fillStyle = '#38bdf8';
     ctx.font = '18px sans-serif';
-    ctx.fillText('請按 [空白鍵 Space] 重新挑戰', canvas.width / 2, canvas.height / 2 + 30);
+    ctx.fillText('請按 [空白鍵 Space] / [R] 或點擊畫面重新挑戰', canvas.width / 2, canvas.height / 2 + 30);
     return;
   }
 

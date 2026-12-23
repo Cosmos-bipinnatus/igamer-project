@@ -9,17 +9,29 @@
   {% else %}
   <section class="ig-module-header" aria-label="模組資訊與快捷操作">
     <div class="ig-module-header-main">
-      {% if opts.model_name == 'game' %}
-        <h1>🕹️ 遊戲清單管理</h1>
-        <p class="ig-module-sub">管理遊戲基本資訊、封面漸層與三層年齡分級（<code>&gt;=12</code> 啟用防護）；僅白名單 HTML5 檔案會由同源 iframe 載入。</p>
+      {% if opts.model_name == 'game' or opts.model_name == 'adminactionproposal' %}
+        <h1>🕹️ 遊戲管理{% if opts.model_name == 'adminactionproposal' %} <span class="ig-badge ig-badge--amber">🔒 唯讀稽核</span>{% endif %}</h1>
+        {% if perms.games.view_adminactionproposal %}
+        <nav class="ig-subtabs" aria-label="遊戲管理子分頁">
+          {% if perms.games.view_game or perms.games.change_game %}
+            <a href="{% url 'admin:games_game_changelist' %}" class="ig-subtab{% if opts.model_name == 'game' %} active{% endif %}"{% if opts.model_name == 'game' %} aria-current="page"{% endif %}>🕹️ 遊戲目錄清單</a>
+          {% endif %}
+          <a href="{% url 'admin:games_adminactionproposal_changelist' %}" class="ig-subtab{% if opts.model_name == 'adminactionproposal' %} active{% endif %}"{% if opts.model_name == 'adminactionproposal' %} aria-current="page"{% endif %}>📜 AI 變更稽核紀錄</a>
+        </nav>
+        {% endif %}
+        {% if opts.model_name == 'game' %}
+          <p class="ig-module-sub">管理遊戲基本資訊、封面漸層與三層年齡分級（<code>&gt;=12</code> 啟用防護）；僅白名單 HTML5 檔案會由同源 iframe 載入。</p>
+        {% else %}
+          <p class="ig-module-sub">唯讀保存所有由 AI 助手提出並經管理員確認／取消之遊戲變更提案與前後快照（禁止增刪改）。</p>
+        {% endif %}
       {% elif opts.model_name == 'profile' or opts.model_name == 'user' %}
         <h1>👥 會員與帳號管理</h1>
         <nav class="ig-subtabs" aria-label="會員與帳號子分頁">
-          {% if perms.games.view_profile %}
-            <a href="{% url 'admin:games_profile_changelist' %}" class="ig-subtab{% if opts.model_name == 'profile' %} active{% endif %}">👤 會員年齡檔案</a>
+          {% if perms.games.view_profile or perms.games.change_profile %}
+            <a href="{% url 'admin:games_profile_changelist' %}" class="ig-subtab{% if opts.model_name == 'profile' %} active{% endif %}"{% if opts.model_name == 'profile' %} aria-current="page"{% endif %}>👤 會員年齡檔案</a>
           {% endif %}
-          {% if perms.auth.view_user %}
-            <a href="{% url 'admin:auth_user_changelist' %}" class="ig-subtab{% if opts.model_name == 'user' %} active{% endif %}">🔐 帳號與員工權限</a>
+          {% if perms.auth.view_user or perms.auth.change_user %}
+            <a href="{% url 'admin:auth_user_changelist' %}" class="ig-subtab{% if opts.model_name == 'user' %} active{% endif %}"{% if opts.model_name == 'user' %} aria-current="page"{% endif %}>🔐 帳號與員工權限</a>
           {% endif %}
         </nav>
       {% elif opts.model_name == 'uievent' %}
@@ -34,14 +46,16 @@
     </div>
 
     <div class="ig-module-header-actions">
-      {% if opts.model_name == 'game' %}
-        <a href="{% url 'analytics_dashboard' %}?view=snap_games" class="ig-jump-dash-pill">📊 帶入遊戲健康度快照 ↗</a>
-      {% elif opts.model_name == 'uievent' and perms.games.view_uievent %}
-        <a href="{% url 'analytics_dashboard' %}?view=snap_events" class="ig-jump-dash-pill">📊 帶入事件樣本快照 ↗</a>
-      {% elif opts.model_name == 'feedback' and perms.games.view_feedback %}
-        <a href="{% url 'analytics_dashboard' %}?view=snap_feedback" class="ig-jump-dash-pill">📊 帶入回饋審閱快照 ↗</a>
-      {% else %}
-        <a href="{% url 'analytics_dashboard' %}" class="ig-jump-dash-pill">📊 返回營運分析 ↗</a>
+      {% if perms.games.view_analytics or perms.games.view_uievent or perms.games.view_feedback %}
+        {% if opts.model_name == 'game' and perms.games.view_analytics or opts.model_name == 'game' and perms.games.view_uievent %}
+          <a href="{% url 'analytics_dashboard' %}?view=snap_games" class="ig-jump-dash-pill">📊 帶入遊戲健康度快照 ↗</a>
+        {% elif opts.model_name == 'uievent' and perms.games.view_uievent %}
+          <a href="{% url 'analytics_dashboard' %}?view=snap_events" class="ig-jump-dash-pill">📊 帶入事件樣本快照 ↗</a>
+        {% elif opts.model_name == 'feedback' and perms.games.view_feedback %}
+          <a href="{% url 'analytics_dashboard' %}?view=snap_feedback" class="ig-jump-dash-pill">📊 帶入回饋審閱快照 ↗</a>
+        {% else %}
+          <a href="{% url 'analytics_dashboard' %}" class="ig-jump-dash-pill">📊 返回營運分析 ↗</a>
+        {% endif %}
       {% endif %}
       {% if has_add_permission %}
         {# Note: non-popup changelists suppress {% block object-tools %} to avoid negative-margin overlap; extend header actions here if custom tools are added later. #}
@@ -55,7 +69,7 @@
 {% block object-tools %}{% if is_popup %}{{ block.super }}{% endif %}{% endblock %}
 
 {% block search %}
-  {% if not is_popup and opts.model_name == 'game' or not is_popup and opts.model_name == 'uievent' or not is_popup and opts.model_name == 'feedback' %}
+  {% if not is_popup and opts.model_name == 'game' or not is_popup and opts.model_name == 'uievent' or not is_popup and opts.model_name == 'feedback' or not is_popup and opts.model_name == 'adminactionproposal' %}
     <div class="ig-search-filter-bar">
       {% search_form cl %}
       {% if cl.has_filters %}
@@ -83,7 +97,7 @@
 {% endblock %}
 
 {% block filters %}
-  {% if is_popup or opts.model_name != 'game' and opts.model_name != 'uievent' and opts.model_name != 'feedback' %}
+  {% if is_popup or opts.model_name != 'game' and opts.model_name != 'uievent' and opts.model_name != 'feedback' and opts.model_name != 'adminactionproposal' %}
     {{ block.super }}
   {% endif %}
 {% endblock %}

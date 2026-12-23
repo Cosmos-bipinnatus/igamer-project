@@ -228,8 +228,59 @@
     return Boolean(window.IG_IS_DASHBOARD && typeof window.igGetDashboardContext === 'function');
   }
 
-  function getDashCtx() {
-    return isDashboardPage() ? window.igGetDashboardContext() : null;
+  function getPageContext() {
+    if (isDashboardPage()) {
+      const d = getDashCtx();
+      return {
+        page_scope: 'dashboard',
+        view_type: d.viewType,
+        view_id: d.viewId,
+        phase: d.phase,
+        time_range: d.timeRange,
+        viewLabel: d.viewLabel,
+        contextKey: d.contextKey,
+      };
+    }
+    const raw = window.IG_PAGE_CONTEXT || {};
+    if (raw.page_scope === 'game_changeform' && raw.game_id) {
+      return {
+        page_scope: 'game_changeform',
+        game_id: Number(raw.game_id),
+        game_title: raw.game_title || `#${raw.game_id}`,
+        contextKey: `game_changeform:${raw.game_id}`,
+        viewLabel: `遊戲協作：${raw.game_title || `#${raw.game_id}`}`,
+      };
+    }
+    if (raw.page_scope === 'game_changelist') {
+      return {
+        page_scope: 'game_changelist',
+        contextKey: 'game_changelist',
+        viewLabel: '遊戲目錄協作',
+      };
+    }
+    return {
+      page_scope: 'other_admin',
+      contextKey: 'other_admin',
+      viewLabel: '站內導覽',
+    };
+  }
+
+  function updateProposalStatusInThreads(proposalId, nextStatus, statusMsg, statusTone = '') {
+    const threads = loadThreads();
+    let changed = false;
+    threads.forEach((t) => {
+      (t.messages || []).forEach((m) => {
+        (m.cards || []).forEach((c) => {
+          if (c && c.kind === 'proposal_confirm' && Number(c.proposal_id) === Number(proposalId)) {
+            c.status = nextStatus;
+            if (statusMsg) c.resolved_message = statusMsg;
+            if (statusTone) c.resolved_tone = statusTone;
+            changed = true;
+          }
+        });
+      });
+    });
+    if (changed) saveThreads(threads);
   }
 
   // Recent 5 Conversations Store (sessionStorage, per-user, cleared on logout)
@@ -263,15 +314,16 @@
   }
 
   function ensureActiveThread(firstPrompt, routeKind, ctxKey, ctxLabel) {
+    const targetKey = ctxKey || 'other_admin';
     const threads = loadThreads();
     let thread = activeThreadId ? threads.find((t) => t.id === activeThreadId) : null;
-    if (!thread) {
+    if (!thread || thread.contextKey !== targetKey) {
       activeThreadId = `t_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       thread = {
         id: activeThreadId,
         title: (firstPrompt || '新對話').trim().slice(0, 32),
         routeKind,
-        contextKey: ctxKey || 'nav',
+        contextKey: targetKey,
         contextLabel: ctxLabel || '站內導覽',
         updatedAt: new Date().toISOString(),
         messages: [],
@@ -450,7 +502,210 @@
     return box;
   }
 
+  function getDashCtx() {
+    return isDashboardPage() ? window.igGetDashboardContext() : null;
+  }
+
+  function renderProposalConfirmCard(card) {
+    const isElevated = card.risk_level === 'elevated';
+    const wrap = document.createElement('div');
+    wrap.className = `ig-proposal-card${isElevated ? ' ig-proposal-card--elevated' : ''}`;
+    wrap.setAttribute('data-proposal-id', String(card.proposal_id || ''));
+
+    const head = document.createElement('div');
+    head.className = 'ig-proposal-head';
+
+    const titleWrap = document.createElement('div');
+    const titleEl = document.createElement('h4');
+    titleEl.textContent = `遊戲變更提案 #${card.proposal_id}｜${card.game_title || ''}`;
+    titleWrap.appendChild(titleEl);
+
+    const badgeRow = document.createElement('div');
+    badgeRow.className = 'ig-proposal-badges';
+
+    const riskBadge = document.createElement('span');
+    riskBadge.className = `ig-badge ${isElevated ? 'ig-badge--red' : 'ig-badge--sky'}`;
+    riskBadge.textContent = isElevated ? '⚠️ 高風險權限／上下架' : '📝 一般元資料';
+    badgeRow.appendChild(riskBadge);
+
+    const statusBadge = document.createElement('span');
+    const applyStatusBadge = (st) => {
+      const map = {
+        pending: ['ig-badge--amber', '待人工確認'],
+        committed: ['ig-badge--green', '✓ 已確認套用'],
+        rejected: ['ig-badge--slate', '✕ 已取消'],
+        expired: ['ig-badge--slate', '⏱ 已逾時'],
+        conflict: ['ig-badge--red', '⚠️ 版本衝突'],
+      };
+      const [cls, txt] = map[st] || ['ig-badge--slate', st || '未知'];
+      statusBadge.className = `ig-badge ${cls}`;
+      statusBadge.textContent = txt;
+    };
+    applyStatusBadge(card.status || 'pending');
+    badgeRow.appendChild(statusBadge);
+
+    titleWrap.appendChild(badgeRow);
+    head.appendChild(titleWrap);
+    wrap.appendChild(head);
+
+    if (card.reason || card.expires_at) {
+      const sub = document.createElement('p');
+      sub.className = 'ig-evidence-sub';
+      const parts = [];
+      if (card.reason) parts.push(card.reason);
+      if (card.expires_at && card.status === 'pending') parts.push(`確認時限至 ${card.expires_at}`);
+      sub.textContent = parts.join(' · ');
+      wrap.appendChild(sub);
+    }
+
+    if (Array.isArray(card.warnings) && card.warnings.length) {
+      const warnBox = document.createElement('div');
+      warnBox.className = 'ig-proposal-warn';
+      card.warnings.forEach((w) => {
+        const p = document.createElement('p');
+        p.textContent = `⚠️ ${w}`;
+        warnBox.appendChild(p);
+      });
+      wrap.appendChild(warnBox);
+    }
+
+    if (Array.isArray(card.diffs) && card.diffs.length) {
+      const list = document.createElement('div');
+      list.className = 'ig-proposal-diff-list';
+      card.diffs.forEach((d) => {
+        const row = document.createElement('div');
+        row.className = `ig-proposal-diff-row${d.is_elevated ? ' elevated' : ''}`;
+        const label = document.createElement('strong');
+        label.textContent = d.label || d.field;
+        const vals = document.createElement('div');
+        vals.className = 'ig-proposal-diff-vals';
+        const beforeEl = document.createElement('span');
+        beforeEl.className = 'ig-diff-before';
+        beforeEl.textContent = d.before;
+        const arrow = document.createElement('span');
+        arrow.className = 'ig-diff-arrow';
+        arrow.textContent = ' → ';
+        const afterEl = document.createElement('span');
+        afterEl.className = 'ig-diff-after';
+        afterEl.textContent = d.after;
+        vals.appendChild(beforeEl);
+        vals.appendChild(arrow);
+        vals.appendChild(afterEl);
+        row.appendChild(label);
+        row.appendChild(vals);
+        list.appendChild(row);
+      });
+      wrap.appendChild(list);
+    }
+
+    const pid = Number(card.proposal_id);
+    const hasValidPid = Number.isInteger(pid) && pid >= 1;
+    const resultNote = document.createElement('div');
+    const initTone = card.resolved_tone === 'ok' || card.resolved_tone === 'err' ? ` ${card.resolved_tone}` : '';
+    resultNote.className = `ig-proposal-result${initTone}`;
+    if (card.resolved_message) {
+      resultNote.textContent = card.resolved_message;
+    } else {
+      resultNote.hidden = true;
+    }
+
+    if (card.status === 'pending' && hasValidPid) {
+      const actions = document.createElement('div');
+      actions.className = 'ig-proposal-actions';
+
+      const confirmBtn = document.createElement('button');
+      confirmBtn.type = 'button';
+      confirmBtn.className = isElevated ? 'ig-btn-danger ig-btn-sm' : 'ig-btn-primary ig-btn-sm';
+      confirmBtn.textContent = '✓ 確認套用變更';
+
+      const rejectBtn = document.createElement('button');
+      rejectBtn.type = 'button';
+      rejectBtn.className = 'ig-mini-btn';
+      rejectBtn.textContent = '✕ 取消提案';
+
+      async function executeDecision(actionKind) {
+        confirmBtn.disabled = true;
+        rejectBtn.disabled = true;
+        resultNote.hidden = false;
+        resultNote.className = 'ig-proposal-result';
+        resultNote.textContent = actionKind === 'commit' ? '正在二次驗權並套用變更…' : '正在取消提案…';
+
+        const base = window.IG_AGENT_PROPOSAL_BASE_URL || '/admin/api/agent/proposals/';
+        try {
+          const resp = await fetch(`${base}${pid}/${actionKind}/`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRFToken': getCookie('csrftoken'),
+            },
+            body: '{}',
+          });
+          let payload = {};
+          try {
+            payload = await resp.json();
+          } catch (e) {}
+
+          if (resp.ok && payload.ok) {
+            const nextStatus = payload.status || (actionKind === 'commit' ? 'committed' : 'rejected');
+            const tone = actionKind === 'commit' ? 'ok' : '';
+            const msg = payload.message || (actionKind === 'commit' ? '已成功套用變更。' : '已取消提案。');
+            card.status = nextStatus;
+            card.resolved_message = msg;
+            card.resolved_tone = tone;
+            applyStatusBadge(nextStatus);
+            resultNote.className = `ig-proposal-result${tone ? ` ${tone}` : ''}`;
+            resultNote.textContent = msg;
+            updateProposalStatusInThreads(pid, nextStatus, msg, tone);
+            actions.hidden = true;
+
+            if (actionKind === 'commit' && (window.IG_PAGE_CONTEXT?.page_scope || '').startsWith('game_')) {
+              const reloadBtn = document.createElement('button');
+              reloadBtn.type = 'button';
+              reloadBtn.className = 'ig-mini-btn';
+              reloadBtn.textContent = '↻ 重新整理檢視最新資料';
+              reloadBtn.addEventListener('click', () => window.location.reload());
+              wrap.appendChild(reloadBtn);
+            }
+          } else {
+            const errMsg = payload.error || `操作失敗 (HTTP ${resp.status})`;
+            resultNote.className = 'ig-proposal-result err';
+            resultNote.textContent = errMsg;
+            if (payload.status && payload.status !== 'pending') {
+              card.status = payload.status;
+              card.resolved_message = errMsg;
+              card.resolved_tone = 'err';
+              applyStatusBadge(payload.status);
+              updateProposalStatusInThreads(pid, payload.status, errMsg, 'err');
+              actions.hidden = true;
+            } else {
+              confirmBtn.disabled = false;
+              rejectBtn.disabled = false;
+            }
+          }
+        } catch (e) {
+          resultNote.className = 'ig-proposal-result err';
+          resultNote.textContent = '網路異常，無法完成確認請求，請稍後再試。';
+          confirmBtn.disabled = false;
+          rejectBtn.disabled = false;
+        }
+      }
+
+      confirmBtn.addEventListener('click', () => executeDecision('commit'));
+      rejectBtn.addEventListener('click', () => executeDecision('reject'));
+      actions.appendChild(confirmBtn);
+      actions.appendChild(rejectBtn);
+      wrap.appendChild(actions);
+    }
+
+    wrap.appendChild(resultNote);
+    return wrap;
+  }
+
   function renderEvidenceCard(card) {
+    if (card && card.kind === 'proposal_confirm') {
+      return renderProposalConfirmCard(card);
+    }
     const wrap = document.createElement('div');
     wrap.className = 'ig-evidence-card';
     const h4 = document.createElement('h4');
@@ -557,7 +812,7 @@
           window.igSwitchDashboardView(act.target_view_id);
           if (act.followup_question) {
             input.value = act.followup_question;
-            submitQuestion(act.followup_question, 'analyze');
+            submitQuestion(act.followup_question);
           }
         });
         actionsContainer.appendChild(btn);
@@ -597,6 +852,7 @@
     if (activeAbort) {
       activeAbort.abort();
       activeAbort = null;
+      setBusy(false);
     }
     activeThreadId = thread.id;
     msgContainer.replaceChildren();
@@ -641,6 +897,7 @@
     if (activeAbort) {
       activeAbort.abort();
       activeAbort = null;
+      setBusy(false);
     }
     activeThreadId = null;
     if (msgContainer) msgContainer.replaceChildren();
@@ -650,59 +907,56 @@
     }
   }
 
-  // Single-Input Auto-Router (Decision 2B)
-  function detectRoute(rawText, forcedKind) {
-    if (forcedKind === 'nav' || forcedKind === 'analyze') return forcedKind;
-    if (!isDashboardPage()) return 'nav';
-    const q = (rawText || '').trim();
-    const lower = q.toLowerCase();
-    if (lower.startsWith('/go ') || lower.startsWith('/nav ')) return 'nav';
-
-    const navVerbs = /(?:^|\s)(前往|跳轉|跳到|帶我去|打開|開啟|切換到|進入)/;
-    const analysisHints = /(為什麼|統計|趨勢|多少|比例|流失|痛點|整理|比較|哪一|排行|正常嗎|落差|分布|最受歡迎|最常|建議|異常|樣本|分析一下|幫我分析|進行分析)/;
-    const crudTargets = /(遊戲管理|遊戲清單|新增遊戲|編輯遊戲|會員檔案|會員管理|帳號管理|員工權限|行為事件|文字回饋|原始紀錄|稽核|營運分析|前台首頁|玩家前台)/;
-
-    if (navVerbs.test(q) && !analysisHints.test(q)) return 'nav';
-    if (crudTargets.test(q) && !analysisHints.test(q)) return 'nav';
-    return 'analyze';
-  }
-
-  // Context badge & quick chips
+  // Context badge & quick chips across all 4 RBAC-aware page scopes
   function refreshContextUI() {
-    const dash = getDashCtx();
-    if (dash) {
-      const phaseName = dash.phase === 'peer_test' ? '同儕測試' : dash.phase === 'self_test' ? '功能驗證' : '全部階段';
-      contextBadge.textContent = `📊 ${dash.viewLabel}｜${phaseName}`;
+    const pageCtx = getPageContext();
+    quickPromptsEl.replaceChildren();
+    const chips = [];
+
+    if (pageCtx.page_scope === 'dashboard') {
+      const phaseName = pageCtx.phase === 'peer_test' ? '同儕測試' : pageCtx.phase === 'self_test' ? '功能驗證' : '全部階段';
+      contextBadge.textContent = `📊 ${pageCtx.viewLabel}｜${phaseName}`;
       navOnlyNote.hidden = true;
       input.placeholder = '輸入分析問題或「前往遊戲管理」…（Ctrl+K）';
+      const prompts = VIEW_PROMPTS[pageCtx.view_id] || ['分析目前畫面數據重點'];
+      prompts.slice(0, 2).forEach((p) => chips.push({ label: p, query: p }));
+      if (perms.view_game) chips.push({ label: '↗ 遊戲管理', query: '/go 遊戲管理' });
+    } else if (pageCtx.page_scope === 'game_changelist') {
+      contextBadge.textContent = '🕹️ 遊戲目錄協作';
+      navOnlyNote.hidden = true;
+      input.placeholder = '診斷遊戲沙盒健康度、查詢或提議修改…（Ctrl+K）';
+      chips.push({ label: '🩺 檢查沙盒健康度', query: '檢查所有遊戲的沙盒合約與設定健康度' });
+      chips.push({ label: '👀 僅預覽清單', query: '目前有哪些遊戲僅供預覽？' });
+      if (perms.view_analytics) chips.push({ label: '📊 營運分析', query: '/go 營運分析' });
+    } else if (pageCtx.page_scope === 'game_changeform') {
+      contextBadge.textContent = `🕹️ ${pageCtx.viewLabel}`;
+      navOnlyNote.hidden = true;
+      input.placeholder = perms.change_game
+        ? '檢查此遊戲健康度，或輸入修改需求產生確認卡…（Ctrl+K）'
+        : '檢查此遊戲沙盒合約與分級設定…（Ctrl+K）';
+      chips.push({ label: '🩺 檢查此遊戲設定', query: '檢查目前這款遊戲的沙盒合約與分級設定是否正常' });
+      if (perms.change_game) {
+        chips.push({ label: '📝 設為僅預覽提案', query: '將此遊戲設為僅預覽並產生確認卡' });
+      }
+      chips.push({ label: '↗ 遊戲清單', query: '/go 遊戲清單管理' });
     } else {
       contextBadge.textContent = '🧭 站內導覽模式';
       navOnlyNote.hidden = false;
       input.placeholder = '輸入想去的頁面或遊戲名稱…（Ctrl+K）';
-    }
-
-    quickPromptsEl.replaceChildren();
-    const chips = [];
-    if (dash) {
-      const prompts = VIEW_PROMPTS[dash.viewId] || ['分析目前畫面數據重點'];
-      prompts.slice(0, 2).forEach((p) => chips.push({ label: p, query: p, kind: 'analyze' }));
-      if (perms.view_game) chips.push({ label: '↗ 遊戲管理', query: '前往遊戲管理', kind: 'nav' });
-    } else {
-      chips.push({ label: '📊 營運分析', query: '轉換漏斗分析', kind: 'nav' });
-      if (perms.view_game) chips.push({ label: '🕹️ 遊戲管理', query: '新增或編輯遊戲', kind: 'nav' });
-      if (perms.view_uievent) chips.push({ label: '🧾 行為事件', query: '行為事件唯讀紀錄', kind: 'nav' });
-      if (perms.view_feedback) chips.push({ label: '👎 同儕倒讚', query: '查看同儕測試倒讚回饋', kind: 'nav' });
+      if (perms.view_analytics) chips.push({ label: '📊 營運分析', query: '/go 營運分析' });
+      if (perms.view_game) chips.push({ label: '🕹️ 遊戲管理', query: '/go 遊戲清單管理' });
+      if (perms.view_uievent) chips.push({ label: '🧾 行為事件', query: '/go 行為事件唯讀紀錄' });
+      if (perms.view_feedback) chips.push({ label: '👎 同儕倒讚', query: '/go 查看同儕測試倒讚回饋' });
     }
 
     chips.forEach((c) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'ig-prompt-chip';
-      btn.setAttribute('data-chip-kind', c.kind);
       btn.textContent = c.label;
       btn.addEventListener('click', () => {
         input.value = c.query;
-        submitQuestion(c.query, c.kind);
+        submitQuestion(c.query);
       });
       quickPromptsEl.appendChild(btn);
     });
@@ -780,92 +1034,11 @@
   function setBusy(busy) {
     sendBtn.disabled = busy;
     stopBtn.hidden = !busy;
+    if (msgContainer) msgContainer.setAttribute('aria-busy', busy ? 'true' : 'false');
   }
 
-  async function runNavRequest(question, aiCard, statusText, dot, toolSlots, textBody, actionsRow, initialSkeleton, threadId) {
-    const cleanQuery = question.replace(/^\/(?:go|nav)\s+/i, '').trim() || question;
-    statusText.textContent = `正在搜尋「${cleanQuery.slice(0, 24)}」的站內入口…`;
-    const navSkel = createShapeSkeleton('nav_actions');
-    initialSkeleton.replaceWith(navSkel);
-
-    const controller = new AbortController();
-    activeAbort = controller;
-    setBusy(true);
-
-    try {
-      const resp = await fetch(window.IG_AGENT_NAV_URL || '/admin/api/agent/nav/', {
-        method: 'POST',
-        credentials: 'same-origin',
-        signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CSRFToken': getCookie('csrftoken'),
-        },
-        body: JSON.stringify({ query: cleanQuery }),
-      });
-      const data = await resp.json();
-      navSkel.remove();
-      if (!resp.ok || !data.ok) {
-        dot.style.animation = 'none';
-        dot.style.background = '#ef4444';
-        statusText.textContent = '導覽查詢失敗';
-        const errBox = document.createElement('div');
-        errBox.className = 'ig-ai-error-box';
-        errBox.textContent = data.error || '無法完成導覽查詢，請稍後再試。';
-        aiCard.appendChild(errBox);
-        return;
-      }
-
-      dot.style.animation = 'none';
-      dot.style.background = '#10b981';
-      statusText.textContent = '站內導覽結果';
-      const replyText = data.text || '以下為建議前往的站內入口：';
-      textBody.hidden = false;
-      renderSafeMarkdown(textBody, replyText);
-
-      const actions = Array.isArray(data.actions) ? data.actions : [];
-      if (actions.length) {
-        renderActionButtons(actionsRow, actions);
-      } else {
-        const empty = document.createElement('p');
-        empty.className = 'ig-evidence-sub';
-        empty.textContent = '找不到對應頁面，請換個關鍵字試試。';
-        toolSlots.appendChild(empty);
-      }
-
-      appendMessageToThread(threadId, {
-        role: 'assistant',
-        meta: '🧭 站內導覽',
-        text: replyText,
-        actions,
-      });
-    } catch (err) {
-      navSkel.remove();
-      if (err && err.name === 'AbortError') {
-        dot.style.animation = 'none';
-        dot.style.background = '#f59e0b';
-        statusText.textContent = '已停止查詢';
-      } else {
-        dot.style.animation = 'none';
-        dot.style.background = '#ef4444';
-        statusText.textContent = '連線異常';
-        const errBox = document.createElement('div');
-        errBox.className = 'ig-ai-error-box';
-        errBox.textContent = '網路異常，無法完成導覽查詢。';
-        aiCard.appendChild(errBox);
-      }
-    } finally {
-      if (activeAbort === controller) {
-        activeAbort = null;
-        setBusy(false);
-      }
-      msgContainer.scrollTop = msgContainer.scrollHeight;
-    }
-  }
-
-  async function runAnalyzeRequest(question, dashCtx, forceLocalArg, aiCard, statusText, dot, timeline, toolSlots, textBody, actionsRow, initialSkeleton, threadId) {
+  async function runChatRequest(question, pageCtx, forceLocalArg, history, aiCard, statusText, dot, timeline, toolSlots, textBody, actionsRow, initialSkeleton, threadId) {
     const forceLocal = Boolean(forceLocalArg || (forceLocalChk && forceLocalChk.checked));
-    const history = getHistoryForActiveContext(dashCtx.contextKey);
 
     const controller = new AbortController();
     activeAbort = controller;
@@ -886,9 +1059,23 @@
       }
     }
 
+    function clearPendingSlots() {
+      Object.keys(callSlotMap).forEach((cid) => {
+        const slot = callSlotMap[cid];
+        if (slot && slot.parentNode) slot.remove();
+        delete callSlotMap[cid];
+      });
+      Object.values(stepItemMap).forEach((step) => {
+        if (step && step.classList.contains('running')) {
+          step.className = 'ig-step-item';
+          step.textContent = step.textContent.replace(/^◉/, '✕');
+        }
+      });
+    }
+
     function handleSseEvent(evName, payload) {
       if (evName === 'status') {
-        statusText.textContent = payload.message || '正在分析…';
+        statusText.textContent = payload.message || '正在處理…';
       } else if (evName === 'tool_start') {
         clearInitialSkeleton();
         timeline.hidden = false;
@@ -909,6 +1096,7 @@
           step.textContent = step.textContent.replace(/^◉/, '✓');
         }
         const slot = callSlotMap[payload.call_id];
+        delete callSlotMap[payload.call_id];
         if (payload.card && payload.card.kind !== 'nav_actions') {
           savedCards.push(payload.card);
           const realCard = renderEvidenceCard(payload.card);
@@ -939,9 +1127,10 @@
       } else if (evName === 'error') {
         receivedTerminal = true;
         clearInitialSkeleton();
+        clearPendingSlots();
         dot.style.animation = 'none';
         dot.style.background = '#ef4444';
-        statusText.textContent = '分析中斷';
+        statusText.textContent = '處理中斷';
         const errBox = document.createElement('div');
         errBox.className = 'ig-ai-error-box';
         const errMsg = document.createElement('span');
@@ -953,7 +1142,7 @@
           retryBtn.className = 'ig-mini-btn';
           retryBtn.textContent = '🧭 改用離線規則模式重試';
           retryBtn.addEventListener('click', () => {
-            submitQuestion(question, 'analyze', true);
+            submitQuestion(question, true);
           });
           errBox.appendChild(retryBtn);
         }
@@ -963,12 +1152,14 @@
         clearInitialSkeleton();
         dot.style.animation = 'none';
         dot.style.background = '#10b981';
-        const modeTag = payload.mode === 'gemini' ? 'Gemini AI' : '離線規則模式';
+        const modeTag = payload.mode === 'gemini'
+          ? 'Gemini AI'
+          : (payload.mode === 'fast_nav' ? '快速導覽' : '離線規則模式');
         statusText.textContent = `完成 · ${modeTag} (${payload.elapsed_ms || 0} ms)`;
 
         appendMessageToThread(threadId, {
           role: 'assistant',
-          meta: `${dashCtx.viewLabel} · ${modeTag}`,
+          meta: `${pageCtx.viewLabel} · ${modeTag}`,
           text: fullText,
           cards: savedCards,
           actions: savedActions,
@@ -995,22 +1186,27 @@
         headers['X-Gemini-Api-Key'] = userKey;
       }
 
-      const resp = await fetch(window.IG_AGENT_ANALYZE_URL || '/admin/api/agent/analyze/', {
+      const reqPageContext = { page_scope: pageCtx.page_scope };
+      if (pageCtx.page_scope === 'dashboard') {
+        reqPageContext.view_type = pageCtx.view_type;
+        reqPageContext.view_id = pageCtx.view_id;
+        reqPageContext.phase = pageCtx.phase;
+        reqPageContext.time_range = pageCtx.time_range;
+      } else if (pageCtx.page_scope === 'game_changeform' && pageCtx.game_id) {
+        reqPageContext.game_id = pageCtx.game_id;
+      }
+
+      const resp = await fetch(window.IG_AGENT_CHAT_URL || '/admin/api/agent/chat/', {
         method: 'POST',
         credentials: 'same-origin',
         signal: controller.signal,
         headers,
         body: JSON.stringify({
           message: question,
-          context_key: dashCtx.contextKey,
+          context_key: pageCtx.contextKey,
           history,
           force_local: forceLocal,
-          active_context: {
-            view_type: dashCtx.viewType,
-            view_id: dashCtx.viewId,
-            phase: dashCtx.phase,
-            time_range: dashCtx.timeRange,
-          },
+          page_context: reqPageContext,
         }),
       });
 
@@ -1021,7 +1217,7 @@
           const j = await resp.json();
           if (j && j.error) errText = j.error;
         } catch (e) {}
-        handleSseEvent('error', { message: errText, can_fallback_local: !forceLocal });
+        handleSseEvent('error', { message: errText, can_fallback_local: !forceLocal && resp.status >= 500 });
         return;
       }
 
@@ -1063,9 +1259,10 @@
     } catch (err) {
       if (err && err.name === 'AbortError') {
         clearInitialSkeleton();
+        clearPendingSlots();
         dot.style.animation = 'none';
         dot.style.background = '#f59e0b';
-        statusText.textContent = '已手動停止分析';
+        statusText.textContent = '已手動停止';
       } else {
         handleSseEvent('error', { message: '連線中斷，請稍後再試或改用離線規則模式。', can_fallback_local: !forceLocal });
       }
@@ -1077,7 +1274,7 @@
     }
   }
 
-  async function submitQuestion(rawMessage, forcedKind = '', forceLocalArg = false) {
+  async function submitQuestion(rawMessage, forceLocalArg = false) {
     const question = (rawMessage || '').trim();
     if (!question || !msgContainer) return;
     if (activeAbort) {
@@ -1088,12 +1285,12 @@
     openWidget();
     closeSubModals({ restoreFocus: false });
 
-    const routeKind = detectRoute(question, forcedKind);
-    const dashCtx = getDashCtx();
-    const ctxKey = routeKind === 'analyze' && dashCtx ? dashCtx.contextKey : 'nav';
-    const ctxLabel = routeKind === 'analyze' && dashCtx ? `分析：${dashCtx.viewLabel}` : '站內導覽';
+    const pageCtx = getPageContext();
+    const ctxKey = pageCtx.contextKey;
+    const ctxLabel = pageCtx.viewLabel;
 
-    const thread = ensureActiveThread(question, routeKind, ctxKey, ctxLabel);
+    const history = getHistoryForActiveContext(ctxKey);
+    const thread = ensureActiveThread(question, pageCtx.page_scope, ctxKey, ctxLabel);
     appendMessageToThread(thread.id, { role: 'user', text: question });
 
     const userBubble = document.createElement('div');
@@ -1115,7 +1312,7 @@
     const dot = document.createElement('span');
     dot.className = 'ig-pulse-dot';
     const statusText = document.createElement('span');
-    statusText.textContent = routeKind === 'nav' ? '正在解析導覽目標…' : 'Agent 思考中…';
+    statusText.textContent = 'Agent 思考中…';
     statusLine.appendChild(dot);
     statusLine.appendChild(statusText);
     aiCard.appendChild(statusLine);
@@ -1143,11 +1340,7 @@
     msgContainer.scrollTop = msgContainer.scrollHeight;
     input.value = '';
 
-    if (routeKind === 'nav') {
-      await runNavRequest(question, aiCard, statusText, dot, toolSlots, textBody, actionsRow, initialSkeleton, thread.id);
-    } else if (dashCtx) {
-      await runAnalyzeRequest(question, dashCtx, forceLocalArg, aiCard, statusText, dot, timeline, toolSlots, textBody, actionsRow, initialSkeleton, thread.id);
-    }
+    await runChatRequest(question, pageCtx, forceLocalArg, history, aiCard, statusText, dot, timeline, toolSlots, textBody, actionsRow, initialSkeleton, thread.id);
   }
 
   let lastModalTrigger = null;
@@ -1234,18 +1427,21 @@
     requestAnimationFrame(() => input && input.focus());
   }
 
-  function closeWidget() {
+  function closeWidget({ restoreFocus = false } = {}) {
     setDockedMode(false);
     closeSubModals({ restoreFocus: false });
     widget.hidden = true;
     fab.setAttribute('aria-expanded', 'false');
+    if (restoreFocus && fab && typeof fab.focus === 'function') {
+      fab.focus();
+    }
   }
 
   fab.addEventListener('click', () => {
     if (widget.hidden) openWidget();
-    else closeWidget();
+    else closeWidget({ restoreFocus: true });
   });
-  if (closeBtn) closeBtn.addEventListener('click', closeWidget);
+  if (closeBtn) closeBtn.addEventListener('click', () => closeWidget({ restoreFocus: true }));
 
   if (expandBtn) {
     expandBtn.addEventListener('click', () => {
@@ -1341,8 +1537,7 @@
       if (activeModal) {
         closeSubModals({ restoreFocus: true });
       } else if (!widget.hidden) {
-        closeWidget();
-        fab.focus();
+        closeWidget({ restoreFocus: true });
       }
     }
   });

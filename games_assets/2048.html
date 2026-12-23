@@ -182,8 +182,22 @@ const bestScoreEl = document.getElementById("bestScore");
 const overlayEl = document.getElementById("overlay");
 const finalScoreEl = document.getElementById("finalScore");
 
+// 沙盒安全儲存封裝（sandbox="allow-scripts" 下自動退回記憶體保存）
+function safeGetBest() {
+    try {
+        return Number(localStorage.getItem("maxTile2048_custom")) || 0;
+    } catch (_) {
+        return 0;
+    }
+}
+function safeSetBest(val) {
+    try {
+        localStorage.setItem("maxTile2048_custom", val);
+    } catch (_) {}
+}
+
 // 將最高紀錄改為儲存「達到的最大數字」
-let maxTileEver = Number(localStorage.getItem("maxTile2048_custom")) || 0;
+let maxTileEver = safeGetBest();
 bestScoreEl.textContent = maxTileEver;
 
 function createEmptyBoard() {
@@ -252,7 +266,7 @@ function updateScore() {
     const currentMax = getMaxTile();
     if (currentMax > maxTileEver) {
         maxTileEver = currentMax;
-        localStorage.setItem("maxTile2048_custom", maxTileEver);
+        safeSetBest(maxTileEver);
     }
     bestScoreEl.textContent = maxTileEver;
 }
@@ -483,6 +497,7 @@ function startGame() {
 }
 
 document.getElementById("gameOverRestart").addEventListener("click", startGame);
+window.addEventListener("pointerdown", () => window.focus());
 
 startGame();
 </script>

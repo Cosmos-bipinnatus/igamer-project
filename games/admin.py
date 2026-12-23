@@ -1,5 +1,6 @@
 import json
 
+from django import forms
 from django.contrib import admin
 from django.utils import timezone
 from django.utils.html import format_html
@@ -12,7 +13,8 @@ from .analytics_queries import (
     summarize_event_data,
 )
 from .constants import ALLOWED_GAME_FILES, CONTROLS_LABELS, sanitize_gradient
-from .models import Feedback, Game, Profile, UIEvent
+from .game_proposals import PROPOSABLE_GAME_FIELDS
+from .models import AdminActionProposal, Feedback, Game, Profile, UIEvent
 
 admin.site.site_header = 'i-Gamer 管理後台'
 admin.site.site_title = 'i-Gamer Admin'
@@ -37,8 +39,26 @@ class PlayableGameFilter(admin.SimpleListFilter):
         return queryset
 
 
+class GameAdminForm(forms.ModelForm):
+    class Meta:
+        model = Game
+        fields = '__all__'
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if 'game_file' in self.fields:
+            choices = [('', '— 僅預覽展示（不掛載 HTML5 檔案）—')] + [
+                (fname, fname) for fname in sorted(ALLOWED_GAME_FILES)
+            ]
+            current = (self.instance.game_file or '').strip() if self.instance and self.instance.pk else ''
+            if current and current not in ALLOWED_GAME_FILES:
+                choices.append((current, f'⚠️ {current}（未列白名單）'))
+            self.fields['game_file'].widget = forms.Select(choices=choices)
+
+
 @admin.register(Game)
 class GameAdmin(admin.ModelAdmin):
+    form = GameAdminForm
     list_display = (
         'cover_swatch',
         'title',
@@ -69,7 +89,7 @@ class GameAdmin(admin.ModelAdmin):
         }),
         ('遊戲沙盒檔案掛載', {
             'fields': ('game_file',),
-            'description': '僅白名單檔案（2048.html、ice_and_fire.html、rolling_ball.html）會由同源 iframe 載入；留空則為僅預覽展示模式。',
+            'description': '清單由 games_assets/catalog.json 經五重安全驗證動態載入並以 sandbox="allow-scripts" 隔離執行；留空則為僅預覽展示模式。',
         }),
     )
 
@@ -125,13 +145,29 @@ class GameAdmin(admin.ModelAdmin):
 
 @admin.register(Profile)
 class ProfileAdmin(admin.ModelAdmin):
-    list_display = ('user', 'birthdate', 'current_age', 'access_tier_badge')
+    list_display = ('username_display', 'birthdate', 'current_age', 'access_tier_badge')
+    list_display_links = ('username_display',)
     list_select_related = ('user',)
     search_fields = ('user__username', 'user__email')
     readonly_fields = ('current_age', 'access_tier_badge')
     autocomplete_fields = ('user',)
     ordering = ('-birthdate',)
     list_per_page = 30
+
+    def get_fields(self, request, obj=None):
+        if obj is not None and not request.user.has_perm('auth.view_user'):
+            return ('username_display', 'birthdate', 'current_age', 'access_tier_badge')
+        return ('user', 'birthdate', 'current_age', 'access_tier_badge')
+
+    def get_readonly_fields(self, request, obj=None):
+        ro = list(super().get_readonly_fields(request, obj))
+        if obj is not None and not request.user.has_perm('auth.view_user') and 'username_display' not in ro:
+            ro.append('username_display')
+        return ro
+
+    @admin.display(description='會員帳號', ordering='user__username')
+    def username_display(self, obj):
+        return obj.user.username if obj and obj.user_id else '—'
 
     @admin.display(description='目前實歲', ordering='-birthdate')
     def current_age(self, obj):
@@ -143,7 +179,7 @@ class ProfileAdmin(admin.ModelAdmin):
         if years >= 18:
             return format_html('<span class="ig-badge ig-badge--{}">{}</span>', 'green', '18+ 全開放')
         if years >= 12:
-            return format_html('<span class="ig-badge ig-badge--{}">{}</span>', 'amber', '12+ 輔十二級')
+            return format_html('<span class="ig-badge ig-badge--{}">{}</span>', 'amber', '12+ 輔12級')
         return format_html('<span class="ig-badge ig-badge--{}">{}</span>', 'slate', '未滿 12 歲（普遍/保護級）')
 
 
@@ -276,3 +312,116 @@ class FeedbackAdmin(ReadOnlyAdmin):
     def comment_preview(self, obj):
         text = (obj.comment or '').strip()
         return f'{text[:75]}…' if len(text) > 75 else text
+
+
+@admin.register(AdminActionProposal)
+class AdminActionProposalAdmin(ReadOnlyAdmin):
+    list_display = (
+        'id',
+        'created_short',
+        'game_title_snapshot',
+        'proposer_display',
+        'risk_badge',
+        'status_badge',
+        'changed_fields_summary',
+    )
+    list_select_related = ('proposed_by',)
+    list_filter = ('status', 'risk_level', 'created_at')
+    search_fields = ('game_title_snapshot', 'reason', 'proposed_by__username', 'audit_note')
+    date_hierarchy = 'created_at'
+    ordering = ('-created_at',)
+    list_per_page = 30
+
+    fieldsets = (
+        ('提案識別與稽核狀態（唯讀）', {
+            'fields': (
+                'game_display',
+                'game_title_snapshot',
+                'proposer_display',
+                'status_badge',
+                'risk_level',
+                'ai_mode',
+                'reason',
+                'audit_note',
+                'created_at',
+                'expires_at',
+                'resolved_at',
+                'base_hash',
+            ),
+        }),
+        ('變更欄位與前後快照（JSON）', {
+            'fields': (
+                'formatted_proposed_changes',
+                'formatted_before_snapshot',
+                'formatted_after_snapshot',
+            ),
+        }),
+    )
+
+    def get_readonly_fields(self, request, obj=None):
+        return [f.name for f in self.model._meta.fields] + [
+            'game_display',
+            'proposer_display',
+            'status_badge',
+            'formatted_proposed_changes',
+            'formatted_before_snapshot',
+            'formatted_after_snapshot',
+        ]
+
+    @admin.display(description='目標遊戲')
+    def game_display(self, obj):
+        if obj.game_id:
+            return f'#{obj.game_id} {obj.game_title_snapshot}'
+        return f'{obj.game_title_snapshot}（已刪除）'
+
+    @admin.display(description='提案管理員', ordering='proposed_by__username')
+    def proposer_display(self, obj):
+        return obj.proposed_by.get_username() if obj.proposed_by_id else '—'
+
+    @admin.display(description='建立時間', ordering='created_at')
+    def created_short(self, obj):
+        return timezone.localtime(obj.created_at).strftime('%Y-%m-%d %H:%M')
+
+    @admin.display(description='風險等級', ordering='risk_level')
+    def risk_badge(self, obj):
+        tone = 'red' if obj.risk_level == 'elevated' else 'sky'
+        return format_html('<span class="ig-badge ig-badge--{}">{}</span>', tone, obj.get_risk_level_display())
+
+    @admin.display(description='處理狀態', ordering='status')
+    def status_badge(self, obj):
+        effective_status = obj.status
+        label = obj.get_status_display()
+        if effective_status == 'pending' and obj.expires_at and timezone.now() > obj.expires_at:
+            effective_status = 'expired'
+            label = '已逾時失效'
+        tone_map = {
+            'pending': 'amber',
+            'committed': 'green',
+            'rejected': 'slate',
+            'expired': 'slate',
+            'conflict': 'red',
+        }
+        tone = tone_map.get(effective_status, 'slate')
+        return format_html('<span class="ig-badge ig-badge--{}">{}</span>', tone, label)
+
+    @admin.display(description='變更欄位')
+    def changed_fields_summary(self, obj):
+        keys = list((obj.proposed_changes or {}).keys())
+        if not keys:
+            return '—'
+        return '、'.join(PROPOSABLE_GAME_FIELDS.get(k, k) for k in keys)
+
+    @admin.display(description='提議變更內容')
+    def formatted_proposed_changes(self, obj):
+        pretty = json.dumps(obj.proposed_changes or {}, indent=2, ensure_ascii=False)
+        return format_html('<pre class="ig-json-view">{}</pre>', pretty)
+
+    @admin.display(description='變更前完整快照')
+    def formatted_before_snapshot(self, obj):
+        pretty = json.dumps(obj.before_snapshot or {}, indent=2, ensure_ascii=False)
+        return format_html('<pre class="ig-json-view">{}</pre>', pretty)
+
+    @admin.display(description='變更後完整快照')
+    def formatted_after_snapshot(self, obj):
+        pretty = json.dumps(obj.after_snapshot or {}, indent=2, ensure_ascii=False)
+        return format_html('<pre class="ig-json-view">{}</pre>', pretty)

@@ -17,7 +17,7 @@
 | **靜態檔案** | WhiteNoise (`CompressedManifestStaticFilesStorage`) | 正式環境（`DEBUG=false`）由 WSGI 層直接提供壓縮與雜湊化靜態檔 |
 | **應用伺服器** | Gunicorn (`config.wsgi:application`) | 部署於 Render，Runtime 為 `python-3.12.9`（[runtime.txt](runtime.txt)），建置腳本見 [build.sh](build.sh) |
 | **前台介面** | 原生 HTML5 (`<dialog>`) + CSS3 + Vanilla JS | 無前端建置工具或框架，由 [templates/index.html](templates/index.html) 承載首頁、詳情與遊玩三大視圖 |
-| **內嵌遊戲** | 獨立 HTML5 Canvas / DOM 遊戲檔 (`games_assets/`) | 透過受伺服器保護的同源 `<iframe>` 載入，與主站狀態解耦 |
+| **內嵌遊戲** | 獨立 HTML5 Canvas / DOM 遊戲檔 (`games_assets/` + `catalog.json`) | 經 `games/catalog.py` 五重安全驗證建立白名單，透過受伺服器保護的 `<iframe id="gameIframe" sandbox="allow-scripts">` 與 `_GAME_FRAME_CSP` 載入，與主站狀態完全解耦 |
 | **後台視覺化與 Agent** | Chart.js 4.4.8 (CDN) + 原生 HTML Table 降級 + 零依賴 Gemini SSE / 離線規則 Agent | 見 [templates/admin/base_site.html](templates/admin/base_site.html)、[templates/admin/dashboard.html](templates/admin/dashboard.html)、[static/admin_shell.js](static/admin_shell.js) 與 [static/dashboard.js](static/dashboard.js) |
 
 ### 2. 系統架構圖
@@ -26,11 +26,11 @@
 flowchart TB
     subgraph Client["瀏覽器端 (Client)"]
         UI["前台單頁殼層<br/>templates/index.html + main.js"]
-        Iframe["遊戲沙盒 iframe<br/>2048 / ice_and_fire / rolling_ball"]
+        Iframe["遊戲沙盒 iframe (sandbox=allow-scripts)<br/>2048 / ice_and_fire / rolling_ball 等"]
         Tracker["行為追蹤模組<br/>static/tracker.js (UITracker)"]
         FeedbackJS["回饋模組<br/>static/feedback.js"]
         SS[("sessionStorage<br/>igamer-tracker-v2")]
-        LS[("localStorage<br/>2048 最高方塊")]
+        LS[("safeStorage<br/>try/catch 記憶體降級")]
         AdminUI["2合1 後台工作台<br/>base_site + dashboard.html + admin_shell.js + dashboard.js"]
     end
 
@@ -49,7 +49,7 @@ flowchart TB
     end
 
     subgraph Storage["資料持久層"]
-        DB[("SQLite / Neon PostgreSQL<br/>User, Profile, Game, UIEvent, Feedback")]
+        DB[("SQLite / Neon PostgreSQL<br/>User, Profile, Game, UIEvent, Feedback, AdminActionProposal")]
     end
 
     UI -->|GET /, /games/id/, /play/| MW
@@ -79,32 +79,39 @@ flowchart TB
 
 * **專案設定與路由 (`config/`)**
   * [config/settings.py](config/settings.py)：讀取 `.env`、切換 `DEBUG`（Render 環境預設 `false`）、強制正式環境檢查 `SECRET_KEY`、設定 WhiteNoise、`dj_database_url`、Django 密碼驗證器、`Asia/Taipei` 時區，以及正式環境的 `SESSION_COOKIE_SECURE` / `CSRF_COOKIE_SECURE`。
-  * [config/urls.py](config/urls.py)：定義 17 條路由，涵蓋頁面視圖、遊戲查詢與權限 API、會員認證 API、行為事件與回饋 API、`/admin/` 轉址、Django Admin、統計 Dashboard 與雙層級後台 Agent API。
+  * [config/urls.py](config/urls.py)：定義 18 條路由，涵蓋頁面視圖、遊戲查詢與權限 API、會員認證 API、行為事件與回饋 API、`/admin/` 依權限轉址、Django Admin、統計 Dashboard、統一後台 Agent Router (`POST /admin/api/agent/chat/`) 與受控提案確認端點 (`commit`/`reject`)。
 * **後端核心應用 (`games/`)**
-  * [games/models.py](games/models.py)：定義 `Game`、`Profile`、`UIEvent`、`Feedback` 四個資料模型。
-  * [games/views.py](games/views.py)：實作 Shell 頁面水合 `shell()`、年齡計算與三層分級檢查 `allowed()`、同源遊戲框架 `game_frame()`、遊戲篩選 API `api_games()`，以及註冊/登入/登出 API。
-  * [games/analytics.py](games/analytics.py)：實作行為事件接收與欄位白名單驗證 `receive_event()`、回饋接收 `receive_feedback()`，以及調用共用查詢層的 `dashboard()`。
-  * [games/analytics_queries.py](games/analytics_queries.py)：實作零 SQL 共用 ORM 聚合、KPI、6 組圖表數據、PII 遮罩（`mask_pii()`）與脫敏脈絡快照。
-  * [games/agent_tools.py](games/agent_tools.py)：實作雙層級 Agent 唯讀工具介面、`ScopeEnforcer` 視圖範圍鎖定與站內安全導覽白名單。
-  * [games/ai_gateway.py](games/ai_gateway.py)：以 Python 標準庫 `urllib.request` 實作零依賴 Google Gemini SSE Function Calling 迴圈（保留 `thoughtSignature`、20 秒牆鐘預算、`BoundedSemaphore(1)` 非阻塞保護）與 `LocalRuleAgentProvider` 離線規則降級引擎。
-  * [games/admin_agent_views.py](games/admin_agent_views.py)：提供 `@staff_api_required` 防護的 `POST /admin/api/agent/nav/` 與 `POST /admin/api/agent/analyze/`（SSE / JSON 雙模式）。
-  * [games/admin.py](games/admin.py)：`Game` 與 `Profile` 開放完整後台管理（含封面預覽、分級／可遊玩徽章與實歲資格）；`UIEvent` 與 `Feedback` 繼承 `ReadOnlyAdmin`，全面停用新增、修改、刪除權限以確保稽核數據不被篡改。
-  * [games/management/commands/seed_games.py](games/management/commands/seed_games.py)：以 `Game.objects.get_or_create(pk=pk)` 冪等寫入 5 款預設遊戲（其中 3 款可玩、2 款為展示頁），不會覆蓋 Admin 後台既有編輯。
-  * [games/tests.py](games/tests.py)：包含期中核心功能測試（`SiteTests`）、遙測／回饋／Dashboard 測試（`AnalyticsTests`）、統一後台與 Agent 測試（`AdminAgentAndShellTests`）及安全強化測試（`BatchBHardeningTests`），共 30 個測試案例。
+  * [games/models.py](games/models.py)：定義 `Game`（含 `view_analytics` 權限與 `clean()` 驗證）、`Profile`、`UIEvent`、`Feedback` 與 `AdminActionProposal`（AI 受控變更提案與唯讀稽核）五個資料模型。
+  * [games/views.py](games/views.py)：實作 Shell 頁面水合 `shell()`、三層分級檢查 `allowed()`、同源遊戲框架 `game_frame()`、遊戲篩選 API `api_games()`、認證 API 與共用 `parse_json_or_error()`。
+  * [games/analytics.py](games/analytics.py)：實作行為事件接收與欄位白名單驗證 `receive_event()`、回饋接收 `receive_feedback()`、依權限導向的 `admin_index_redirect()` 與 `dashboard()`。
+  * [games/analytics_queries.py](games/analytics_queries.py)：實作零 SQL 共用 ORM 聚合、指紋快取 `build_view_fact()`（`CanonicalViewFact`）、PII 遮罩（`mask_pii()`）與單次隨機 Nonce Spotlighting。
+  * [games/agent_policy.py](games/agent_policy.py)：集中式三角色 RBAC 授權矩陣、`can_view_event_analytics()`、`can_access_analytics()`、`ScopePolicy` 頁面範圍／Taint Isolation 守衛與安全導覽白名單。
+  * [games/game_proposals.py](games/game_proposals.py)：受控 `Game` 欄位白名單乾跑提案、樂觀鎖 `base_hash` 檢查、5 分鐘 TTL、`commit`/`reject` 狀態機與 Django `LogEntry` 雙軌寫入。
+  * [games/agent_tools.py](games/agent_tools.py)：依 `ScopePolicy` 動態掛載之 Agent 工具集（導覽、動態遊戲捷徑、圖表／快照、零個資沙盒健康度診斷、`propose_game_update`）。
+  * [games/ai_gateway.py](games/ai_gateway.py)：雙速混合 Router（Fast-Path Nav + 純聚合圖表單輪 Context Prefetch）、零依賴 Google Gemini SSE Function Calling 迴圈（保留 `thoughtSignature`、20 秒牆鐘預算、`StreamConcurrencyLimiter(4, 1)`）與共用 `CanonicalViewFact` 的 `LocalRuleAgentProvider`。
+  * [games/admin_agent_views.py](games/admin_agent_views.py)：提供 `@staff_api_required` 防護的統一 `POST /admin/api/agent/chat/`（SSE / JSON 雙模式）與人工確認端點 `proposals/<id>/commit/`、`reject/`。
+  * [games/catalog.py](games/catalog.py)：讀取版控 [games_assets/catalog.json](games_assets/catalog.json) 執行五重安全驗證（檔名正則、symlink、canonical 目錄邊界、512 KB/UTF-8、host 隔離）以建立不可變 `ALLOWED_GAME_FILES`，並提供 HTML5 遊戲合約靜態檢查與第三方開源授權清冊同步。
+  * [games/admin.py](games/admin.py)：`Game`（`GameAdminForm` 動態白名單 `game_file` 下拉選單）與 `Profile` 開放完整後台管理；`UIEvent`、`Feedback` 與 `AdminActionProposal` 繼承 `ReadOnlyAdmin`，全面停用新增、修改、刪除權限以確保稽核數據不被篡改。
+  * [games/management/commands/seed_games.py](games/management/commands/seed_games.py)：讀取 `games_assets/catalog.json` 執行兩階段無衝突冪等同步（相容既有 `legacy_pk=1..5` 與 Neon 線上後台編輯，不會覆蓋或撞號）。
+  * [games/management/commands/scaffold_game.py](games/management/commands/scaffold_game.py) 與 [games/management/commands/validate_games.py](games/management/commands/validate_games.py)：提供 AI 批次產出暗色合規 HTML5 遊戲骨架、開源單檔（MIT / Apache-2.0 / CC0）改寫匯入與 `--strict` 合約驗證工具鏈。
+  * [games/tests.py](games/tests.py)：包含期中核心功能測試（`SiteTests`）、遙測／回饋／Dashboard 測試（`AnalyticsTests`）、統一後台與 Agent 測試（`AdminAgentAndShellTests`）、安全強化測試（`BatchBHardeningTests`）、目錄與遊戲合約測試（`GameCatalogAndContractTests`）及三角色 RBAC／統一 Router／受控提案稽核與多輪回歸測試（`AdminAIRbacRouterAndProposalTests`），共 41 個測試案例。
 * **前台模板與腳本 (`templates/`, `static/`)**
   * [templates/index.html](templates/index.html)：單一頁面殼層，承載 `#homeView`、`#detailView`、`#playView`、追蹤控制面板 `#trackingPanel`、意見回饋表單 `#feedbackPanel`，以及 `#authDialog`、`#ratingDialog` 兩個 HTML5 `<dialog>` 彈窗，並透過 `json_script` 注入 `games-data` 與 `viewer-data`。
   * [static/main.js](static/main.js)：主業務邏輯（客戶端搜尋/分類/排序/聯想下拉、詳情頁視覺化操作鍵盤指南、分級彈窗分流、iframe 劇院控制、會員認證與 CSRF 封裝 `postJson`）。
   * [static/tracker.js](static/tracker.js)：自包含 IIFE 模組，暴露全域 `window.UITracker`，負責 opt-in 事件收集、可見停留時間分段計算、離線重試佇列與 JSON 匯出。
   * [static/feedback.js](static/feedback.js)：處理 `#siteFeedbackForm` 驗證、提交 `/api/feedback/` 與相關追蹤埋點（依賴 `main.js` 的 `postJson` 與 `tracker.js` 的 `UITracker`）。
   * [templates/admin/base_site.html](templates/admin/base_site.html)、[templates/admin/includes/ig_ai_widget.html](templates/admin/includes/ig_ai_widget.html)、[templates/admin/login.html](templates/admin/login.html)、[templates/admin/change_list.html](templates/admin/change_list.html)、[templates/admin/change_form.html](templates/admin/change_form.html)、[templates/admin/dashboard.html](templates/admin/dashboard.html)、[games/templatetags/ig_admin_tags.py](games/templatetags/ig_admin_tags.py)、[static/admin_shell.css](static/admin_shell.css)、[static/admin_shell.js](static/admin_shell.js)、[static/dashboard.css](static/dashboard.css)、[static/dashboard.js](static/dashboard.js)：構成統一無側欄後台殼層（5 分頁 Top Bar、亮暗主題變數、單列下拉篩選、標頭新增鈕）、100% 全寬分析工作台（6 張 Chart.js 圖表與全數值表降級），以及右下角浮動／右靠分割 AI 助手（獨立懸浮歷史／設定彈窗、近期 5 筆對話與純 DOM 安全 Markdown）。
-* **內嵌 HTML5 遊戲資源 (`games_assets/`)**
-  * [games_assets/2048.html](games_assets/2048.html)、[games_assets/ice_and_fire.html](games_assets/ice_and_fire.html)、[games_assets/rolling_ball.html](games_assets/rolling_ball.html)：各自獨立運行的單頁 HTML5 遊戲。
+* **內嵌 HTML5 遊戲資源與規格 (`games_assets/`)**
+  * [games_assets/catalog.json](games_assets/catalog.json)、[games_assets/GAME_CONTRACT.md](games_assets/GAME_CONTRACT.md)、[games_assets/THIRD_PARTY_NOTICES.md](games_assets/THIRD_PARTY_NOTICES.md)：遊戲目錄單一真相來源、標準化開發與 AI／開源匯入合約、第三方開源授權清冊。
+  * [games_assets/2048.html](games_assets/2048.html)、[games_assets/ice_and_fire.html](games_assets/ice_and_fire.html)、[games_assets/rolling_ball.html](games_assets/rolling_ball.html)：各自獨立運行、符合沙盒與合約規範的單頁 HTML5 遊戲。
 
 ### 4. 資料模型關聯 (ER Diagram)
 
 ```mermaid
 erDiagram
     AUTH_USER ||--o| PROFILE : "1:1 (related_name='profile')"
+    AUTH_USER ||--o{ ADMIN_ACTION_PROPOSAL : "proposes"
+    GAME ||--o{ ADMIN_ACTION_PROPOSAL : "targets"
     AUTH_USER {
         int id PK
         string username UK
@@ -132,6 +139,21 @@ erDiagram
         string controls_type
         string cover_gradient
         string game_file
+    }
+    ADMIN_ACTION_PROPOSAL {
+        int id PK
+        int game_id FK
+        int proposed_by_id FK
+        string status "pending | committed | rejected | expired | conflict"
+        string risk_level "standard | elevated"
+        string ai_mode "gemini | local_rule"
+        string base_hash "OCC sha256"
+        json before_snapshot
+        json proposed_changes
+        text reason
+        datetime created_at
+        datetime expires_at
+        datetime resolved_at
     }
     UI_EVENT {
         int id PK
@@ -168,9 +190,9 @@ erDiagram
 2. 後端 [games/views.py](games/views.py) 的 `shell()` 透過 `@ensure_csrf_cookie` 確保發放 CSRF Cookie，將所有 `Game` 依 `('-score', 'id')` 序列化為 `games_data`，並將登入者資訊序列化為 `viewer_data`（未登入為 `null`），透過 `json_script` 安全嵌入 HTML，同時設定 `window.IGAMER_PAGE` 與 `window.IGAMER_GAME_ID`。
 3. 瀏覽器嚴格依序載入：`tracker.js` → `main.js` → `feedback.js`。
 4. `DOMContentLoaded` 後，[static/main.js](static/main.js) 依 `window.IGAMER_PAGE` 切換視圖：
-   * `home`：解析 `?category=` 與 `?q=` Query String，於前端記憶體篩選 `GAMES_DATA` 並渲染 `#gameGrid`；輸入搜尋框時同步更新 `#searchDropdown` 即時聯想清單；若無符合遊戲則顯示跨欄空狀態與一鍵重設按鈕（`resetAllFilters()`）。
+   * `home`：解析 `?category=` 與 `?q=` Query String，於前端記憶體篩選 `GAMES_DATA`（排序平手鍵與後端一致）並渲染 `#gameGrid`；輸入搜尋框時同步更新 `#searchDropdown` 即時聯想清單（最多顯示前 8 筆並支援 `max-height: 360px` 捲動）；若無符合遊戲則顯示跨欄空狀態與一鍵重設按鈕（`resetAllFilters()`）。
    * `detail`：呼叫 `renderGameDetail()` 渲染詳情頁，依 `controls_type`（`DUAL_KEYBOARD` / `PUZZLE_SLIDE` / `SINGLE_WASD`）繪製視覺化操作鍵盤指南，並區分可玩遊戲與「展示頁・尚未開放遊玩」卡片／標籤。
-   * `play`：呼叫 `launchActiveGameplay()` 渲染劇院視圖；有 `game_url` 時嵌入 `<iframe id="gameIframe" src="/games/<id>/frame/">` 並於 `onload` 自動聚焦鍵盤，無 `game_url` 時顯示展示預覽畫面並隱藏無效的「重新開始／全螢幕」按鈕。
+   * `play`：呼叫 `launchActiveGameplay()` 渲染劇院視圖；有 `game_url` 時嵌入 `<iframe id="gameIframe" src="/games/<id>/frame/" sandbox="allow-scripts">` 並於 `onload` 安全聚焦鍵盤，無 `game_url` 時顯示展示預覽畫面並隱藏無效的「重新開始／全螢幕」按鈕。
 5. 從非首頁點擊分類或熱門標籤時，會以 `window.location.href` 帶 Query 參數跳轉回 `/`，確保網址、頁面狀態與行為追蹤器切分一致。
 
 ### Workflow 2：會員註冊、登入與登出
@@ -207,8 +229,8 @@ sequenceDiagram
         API-->>UI: 200 {allowed: true} / 403 {error}
         UI->>Play: 跳轉 /games/{id}/play/ (第 2 層伺服器檢核)
         Play-->>UI: 200 渲染 index.html (page='play') 或 403 Forbidden
-        UI->>Frame: <iframe src="/games/{id}/frame/"> (第 3 層伺服器檢核 + 檔名白名單)
-        Frame-->>UI: 回傳 games_assets/*.html (X-Frame-Options: SAMEORIGIN)
+        UI->>Frame: <iframe src="/games/{id}/frame/" sandbox="allow-scripts"> (第 3 層伺服器檢核 + catalog.json 五重白名單)
+        Frame-->>UI: 回傳 games_assets/*.html (X-Frame-Options: SAMEORIGIN + _GAME_FRAME_CSP)
         UI->>UI: iframe.onload 自動 focus() 鍵盤焦點
     end
 ```
@@ -237,13 +259,13 @@ sequenceDiagram
 
 ### Workflow 6：統一後台殼層、全寬統計工作台與浮動／分割 AI 助手
 
-1. **統一 Top Bar 殼層與嚴格隔離**：`/admin/` 對已登入 staff `302` 導向 `/admin/dashboard/`。所有已登入非 popup staff 頁面共用 `admin/base_site.html`（無側欄、5 個依權限動態顯示的一級分頁、語意化 `--ig-topbar-*` 亮暗變數、新分頁前台連結）；登入頁 `/admin/login/` 與彈窗 `?_popup=1` 嚴格排除殼層、AI widget 與 `admin_shell.js`。
-2. **一致化 ModelAdmin 與單列下拉篩選**：`Game`/`UIEvent`/`Feedback` 清單頁透過 `ig_admin_tags.py` 將篩選器收斂至搜尋欄右側中文下拉選單，並將 `新增` 按鈕納入 `.ig-module-header-actions`（消除 Django 負邊距覆蓋問題）。
-3. **零 SQL 全寬工作台聚合**：`analytics_queries.build_dashboard_payload(phase, time_range)` 依 `?phase=` 與 `?range=` 彙整 6 張 KPI、6 組圖表數據（含「核心任務轉換漏斗」）與 3 組脫敏脈絡快照（遊戲健康度、去識別化事件樣本、文字回饋審閱）。畫面已移除「規則式 UI/UX 自動診斷」區塊，預建全部 6 張 `table.chart-table` 確保 Chart.js CDN 失效時仍自動展開完整數值表。
-4. **右下角浮動／右靠分割 AI 助手與單一輸入自動路由**：
-   * 收合狀態為右下浮動視窗（`410×600px`），桌機 `>= 1121px` 點擊 `⤢` 切換為「左主畫面｜右 `440px` AI 對話」分割檢視（`ResizeObserver` 動態同步 `--ig-topbar-h`）；歷史紀錄（最近 5 筆，`sessionStorage`）與選填 Gemini API Key 設定為獨立置中懸浮彈窗（支援焦點循環與兩段式 `Esc` 關閉）。
-   * 維持雙端點權限隔離：非 Dashboard 頁面固定呼叫 `POST /admin/api/agent/nav/`；Dashboard 頁面依單一輸入意圖自動分流至 `nav` 或 `POST /admin/api/agent/analyze/`（SSE 串流＋骨架屏＋純 DOM 安全 Markdown、禁寫 LaTeX）。
-   * **安全與降級保證**：後端依 `active_context` 與 `context_key` 硬鎖定工具與對話歷史；選填 Gemini Key 僅走 `X-Gemini-Api-Key` / `x-goog-api-key` Header 且零落盤，登出時自動清空 API Key 與所有 `ig_admin_ai_recent_v1:*` 對話快取；未填金鑰或併發滿載時自動切換為 `LocalRuleAgentProvider`。
+1. **統一 Top Bar 殼層、RBAC 導向與嚴格隔離**：`/admin/` 透過 `resolve_staff_landing_url` 依最小權限 `302` 導向已授權首頁（具營運分析／事件／回饋權限導向 `/admin/dashboard/`；純遊戲管理員導向 `/admin/games/game/` 且存取 `/admin/dashboard/` 回傳 `403`；零權限 staff 回傳 `403`）。所有已登入非 popup staff 頁面共用 `admin/base_site.html`（無側欄、5 個依權限動態顯示的一級分頁、語意化 `--ig-topbar-*` 亮暗／自動主題變數、新分頁前台連結）；登入頁 `/admin/login/` 與彈窗 `?_popup=1` 嚴格排除殼層、AI widget 與 `admin_shell.js`。
+2. **一致化 ModelAdmin 與單列下拉篩選**：`Game`/`AdminActionProposal`/`UIEvent`/`Feedback` 四個清單頁透過 `ig_admin_tags.py` 將篩選器收斂至搜尋欄右側中文下拉選單，並將 `新增` 按鈕納入 `.ig-module-header-actions`（消除 Django 負邊距覆蓋問題）。
+3. **零 SQL 全寬工作台聚合與分層遮蔽**：`analytics_queries.build_dashboard_payload(phase, time_range, include_feedback, include_events_snapshot, include_event_analytics)` 依 `can_view_event_analytics`（`view_analytics` / `view_uievent`）與 `view_feedback` 嚴格隔離未授權 KPI、圖表與快照；具完整權限時依 `?phase=` 與 `?range=` 彙整 6 張 KPI、6 組圖表數據（含「核心任務轉換漏斗」）與 3 組脫敏脈絡快照（遊戲健康度、去識別化事件樣本、文字回饋審閱），並預建 `table.chart-table` 確保 Chart.js CDN 失效時仍自動展開完整數值表。
+4. **右下角浮動／右靠分割 AI 助手、統一雙速 Router 與受控遊戲變更工作流**：
+   * 統一走單一入口 `POST /admin/api/agent/chat/`（SSE 串流＋骨架屏＋純 DOM 安全 Markdown／差異確認卡、禁寫 LaTeX）：顯式 `/go` 或純導覽語句走 Fast-Path（<20ms）；Dashboard 純聚合圖表與單一遊戲編輯頁啟用單輪 Context Prefetch 直接注入 `CanonicalViewFact`，砍半 LLM 往返延遲。
+   * 嚴格 RBAC 與 Taint Isolation：純遊戲管理員（僅 `view_game`/`change_game`）登入 `/admin/` 直接導向 `/admin/games/game/`，存取 `/admin/dashboard/` 回傳 `403`，在遊戲管理頁可診斷 HTML5 沙盒合約健康度並建立待確認變更提案（絕不讀取 `UIEvent`／`Feedback`）；含不可信玩家留言的 `snap_feedback` 與 `propose_game_update` 強制互斥，且文字回饋以單次隨機 Nonce Spotlighting 封裝。
+   * 受控寫入安全閉環：`propose_game_update` 僅做白名單欄位乾跑校驗並寫入 `AdminActionProposal(status='pending', TTL=5min)`；唯有原提案管理員親手點擊 Confirm Card 呼叫獨立 `POST /admin/api/agent/proposals/<id>/commit/` 端點，經二次驗權、樂觀鎖 `base_hash` 比對與 `full_clean()` 後才會寫入 `Game` 並雙寫 Django `LogEntry` 與唯讀 `AdminActionProposal` 稽核表。
 
 ### Workflow 7：建置與部署流水線
 
@@ -251,10 +273,16 @@ sequenceDiagram
 Git Push → Render 執行 build.sh
   ├── 1. pip install -r requirements.txt
   ├── 2. python manage.py collectstatic --no-input (WhiteNoise 壓縮與 Manifest 雜湊)
-  ├── 3. python manage.py migrate (0001 Game/Profile → 0002 UIEvent/Feedback)
-  └── 4. python manage.py seed_games (get_or_create 冪等補齊初始 5 款遊戲)
+  ├── 3. python manage.py migrate (0001..0005；新增遊戲無須額外 DB Migration)
+  └── 4. python manage.py seed_games (自 games_assets/catalog.json 兩階段無衝突冪等同步)
 → Start Command: gunicorn config.wsgi:application
 ```
+
+### Workflow 8：標準化 HTML5 小遊戲批次產出與開源匯入流水線
+
+1. **建立或匯入**：透過 `manage.py scaffold_game` 生成符合 [games_assets/GAME_CONTRACT.md](games_assets/GAME_CONTRACT.md) 的暗色 HTML5 骨架（`--origin ai_generated`），或匯入具允許 SPDX 授權（`MIT` / `Apache-2.0` / `CC0-1.0` 等）之開源單檔（`--origin open_source_adapted --import-html ...`），同時登錄 `games_assets/catalog.json` 並更新 `games_assets/THIRD_PARTY_NOTICES.md`。
+2. **靜態合約與安全驗收**：執行 `manage.py validate_games --strict` 檢查檔名白名單、零外部 CDN、無 `window.parent` / `document.cookie`、HEX 漸層、分級一致性、`try/catch` 安全儲存與防捲頁。
+3. **無衝突入庫與上線**：提交 Git 後由 Render `build.sh` 執行 `seed_games` 自動寫入 Neon PostgreSQL，並透過後台 `/admin/dashboard/?view=snap_games`（支援狀態／分類篩選與排序）追蹤各款遊戲健康度與轉換率。
 
 ---
 
@@ -319,17 +347,17 @@ flowchart LR
 
 | 儲存介質 | 儲存內容 | 生命週期 | 設計用途與限制 |
 | :--- | :--- | :--- | :--- |
-| **資料庫 (`SQLite` / `Neon PG`)** | `User`, `Profile`, `Game`, `UIEvent`, `Feedback`, `django_session` | 永久保存 | 單一真實來源（SSOT）；正式環境採 Neon SSL 連線 |
+| **資料庫 (`SQLite` / `Neon PG`)** | `User`, `Profile`, `Game`, `UIEvent`, `Feedback`, `AdminActionProposal`, `django_session` | 永久保存 | 單一真實來源（SSOT）；正式環境採 Neon SSL 連線 |
 | **HTTP Cookie** | `sessionid`、`csrftoken` | 依 Django Session 預設（正式環境強制 `Secure`） | 真正會話認證與 CSRF 防護，不以 `localStorage` 模擬登入 |
 | **`sessionStorage`** | `igamer-tracker-v2`（`enabled`, `session_id`, `seq`, `phase`, `events[]`, `pending[]`） | 單一分頁生命週期 | 跨同分頁跳轉保留工作階段與待重試事件；「清除本機」僅清空 `events[]` 而保留 `pending[]` |
 | **前端記憶體變數** | `GAMES_DATA`, `filteredGames`, `currentUser`, `visibleStart` | 單次頁面載入 | 支援零延遲即時搜尋／篩選與高精度可見時間計時 |
-| **`localStorage`** | `maxTile2048_custom`（僅 [games_assets/2048.html](games_assets/2048.html) 使用） | 永久留存於瀏覽器 | 僅供 2048 遊戲紀錄歷史最高方塊，與主站資料流無互動 |
+| **遊戲內 `safeStorage`（`localStorage` 封裝）** | 各遊戲最高分紀錄（如 `maxTile2048_custom`、`igamer_game_<slug>_best`） | 單次遊玩記憶體保存（`sandbox="allow-scripts"` opaque origin） | 一律以 `try/catch` 包裝並自動退回記憶體保存，避免沙盒隔離下拋出 `SecurityError`，與主站資料流完全解耦 |
 
 ### 3. 安全與隱私資料邊界
 
 1. **遙測 PII 零落盤**：前端 [static/tracker.js](static/tracker.js) 與後端 [games/analytics.py](games/analytics.py) 實施雙重白名單，僅允許 `game_id`、`keyword_length`、`result_count`、`visible_ms`、`reason`、`field`、`mode`、`rating`、`sort`、`category` 十個鍵值；任意夾帶的帳密、Email 或搜尋原文會被丟棄（已由 `AnalyticsTests.test_event_and_retry` 驗證）。
-2. **路徑遍歷與點擊劫持防護**：`views.game_frame()` 以寫死檔名白名單 `{'2048.html', 'ice_and_fire.html', 'rolling_ball.html'}` 防止任意讀檔，並以 `@xframe_options_sameorigin` 限制僅能由本站內嵌。
-3. **審計紀錄不可變**：`UIEventAdmin` 與 `FeedbackAdmin` 全面停用增刪改權限，避免測試紀錄遭事後修改。
+2. **路徑遍歷、沙盒隔離與點擊劫持防護**：`ALLOWED_GAME_FILES` 由唯讀版控 `games_assets/catalog.json` 經 `games/catalog.py` 五重安全驗證建立，防止任意讀檔與目錄逃逸；`views.game_frame()` 搭配 `@xframe_options_sameorigin` 與嚴格 `_GAME_FRAME_CSP`，前台則以 `<iframe id="gameIframe" sandbox="allow-scripts">` 徹底隔離遊戲執行緒與主站 Cookie／DOM。
+3. **審計紀錄不可變**：`UIEventAdmin`、`FeedbackAdmin` 與 `AdminActionProposalAdmin` 全面停用增刪改權限，避免測試與 AI 變更稽核紀錄遭事後修改。
 
 ---
 
@@ -340,8 +368,8 @@ flowchart LR
 * **高容錯設計**：`tracker.js` 具備 `sessionStorage` 離線重試佇列與 `keepalive`，搭配後端 `event_id` 冪等去重；`dashboard.js` 在外部 CDN 失效時自動退回完整數值表格。
 
 ### 潛在技術債與注意事項
-1. **未串接的後端列表 API 與排序鍵值差異**：[games/views.py](games/views.py) 的 `api_games()` 支援 `?q=&category=&sort=age`，但目前前端列表篩選全由 `main.js` 在記憶體對 `GAMES_DATA` 執行（且 `#sortSelect` 的值為 `score` 與 `rating`，而非 `age`）。現行遊戲數量少時速度最快，未來擴充大量遊戲時建議改接後端分頁 API 並統一排序鍵值。
-2. **前端模板字串跳脫一致性**：`main.js` 對 `summary`、`rating_label` 與 `username` 套用了 `escapeHtml()`，但 `title`、`en_title`、`description`、`cover_gradient` 等來自資料庫的欄位直接插入模板字串。目前僅管理員可編輯 `Game`，未來若開放外部投稿建議全面跳脫以防 Stored XSS。
+1. **前後端列表 API 切換評估**：[games/views.py](games/views.py) 的 `api_games()` 已同時支援 `sort=rating` 與 `sort=age`，且前端 `main.js` 排序平手鍵已與後端對齊；在 10～40 款遊戲規模下，前端記憶體篩選搭配 `#searchDropdown` 前 8 筆捲動上限仍維持零延遲，未來若擴充至上百款遊戲再評估改接後端分頁。
+2. **前台 XSS 防護覆蓋**：`main.js` 已針對 `title`、`en_title`、`description`、`summary`、`cover_gradient`、`rating_label`、`players`、`category`、`username` 等資料庫欄位全面套用 `escapeHtml()`，後續新增任何動態卡片或詳情欄位時仍須維持相同跳脫慣例。
 3. **Dashboard 階段篩選口徑**：`Feedback` 已補齊 `test_phase` 欄位，Dashboard 切換測試階段時會同步過濾行為事件與已標記階段之回饋（早期未標記之舊回饋僅於「全部階段」顯示）。
-4. **預留但未使用的事件類型**：`analytics.py` 允許 `chart_change` 事件，但目前前台未設置圖表切換功能（僅後台 Dashboard 有圖表）。
-5. **`pagehide` 雙重送出與冪等依賴**：`tracker.js` 在 `pagehide` 時呼叫 `settle('pagehide')`（內部已觸發 `track()` → `flush()`）後又補呼一次 `sendEvent(event)` 以提升離頁送達率；雖然可能發出兩次相同請求，但後端 `event_id` 冪等機制會安全回傳 `duplicate: true` 而不重複寫入。
+4. **既有 `2048.html` 深色化與計分待辦**：[DEBUG_LOG.md](DEBUG_LOG.md) 之 Step 7（`2048.html` 深色主題與計分）與 Step 1（手機側邊欄 RWD）、Step 9（會員資訊頁）維持獨立待辦邊界；目前僅針對 `2048.html` 補上 `sandbox="allow-scripts"` 必要的 `try/catch` 安全儲存封裝。
+5. **`pagehide` 雙重送出與冪等依賴**：`tracker.js` 在 `pagehide` 時呼叫 `settle('pagehide')`（內部已觸發 `track()` → `flush()`）以提升離頁送達率；後端 `event_id` 冪等機制會安全回傳 `duplicate: true` 而不重複寫入。

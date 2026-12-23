@@ -9,6 +9,7 @@ from .constants import (
     CONTROLS_CHOICES,
     GAME_CATEGORY_CHOICES,
     GRADIENT_RE,
+    RATING_PRESETS,
     sanitize_gradient,
 )
 
@@ -25,7 +26,7 @@ class Game(models.Model):
     en_title = models.CharField('英文名稱', max_length=120, blank=True)
     category = models.CharField('分類', max_length=60, choices=GAME_CATEGORY_CHOICES)
     rating_level = models.PositiveSmallIntegerField('年齡下限', default=0)
-    rating_label = models.CharField('分級標籤', max_length=60)
+    rating_label = models.CharField('分級標籤', max_length=60, blank=True)
     rating_desc = models.TextField('分級說明', blank=True)
     score = models.DecimalField(
         '展示評分',
@@ -59,6 +60,26 @@ class Game(models.Model):
     class Meta:
         verbose_name = '遊戲'
         verbose_name_plural = '遊戲清單'
+        permissions = [
+            ('view_analytics', '可檢視營運分析工作台'),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.rating_level not in RATING_PRESETS:
+            allowed_levels = ', '.join(str(k) for k in sorted(RATING_PRESETS))
+            raise ValidationError({'rating_level': f'年齡下限須為允許之分級（{allowed_levels}）。'})
+        label = (self.rating_label or '').strip()
+        if not label:
+            self.rating_label = RATING_PRESETS[self.rating_level][0]
+        elif not label.startswith(f'{self.rating_level}+'):
+            raise ValidationError({
+                'rating_label': f'分級標籤須以「{self.rating_level}+」開頭，以與年齡下限保持一致。',
+            })
+        gfile = (self.game_file or '').strip()
+        self.game_file = gfile
+        if gfile and gfile not in ALLOWED_GAME_FILES:
+            raise ValidationError({'game_file': f'「{gfile}」不在 catalog.json 安全白名單中。'})
 
     def __str__(self):
         return self.title
@@ -120,6 +141,7 @@ class UIEvent(models.Model):
         verbose_name_plural = '行為事件紀錄'
         indexes = [
             models.Index(fields=['test_phase', 'occurred_at']),
+            models.Index(fields=['session_id', 'seq']),
         ]
 
     def __str__(self):
@@ -143,3 +165,55 @@ class Feedback(models.Model):
 
     def __str__(self):
         return f'{self.page_id}: {self.rating}'
+
+
+class AdminActionProposal(models.Model):
+    STATUS_CHOICES = [
+        ('pending', '待人工確認'),
+        ('committed', '已確認套用'),
+        ('rejected', '已取消'),
+        ('expired', '已逾時失效'),
+        ('conflict', '版本衝突失效'),
+    ]
+    RISK_CHOICES = [
+        ('standard', '一般元資料'),
+        ('elevated', '高風險權限／上下架'),
+    ]
+
+    game = models.ForeignKey(
+        Game,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='ai_proposals',
+        verbose_name='目標遊戲',
+    )
+    game_title_snapshot = models.CharField('遊戲名稱快照', max_length=120)
+    proposed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='ai_game_proposals',
+        verbose_name='提案管理員',
+    )
+    status = models.CharField('狀態', max_length=20, choices=STATUS_CHOICES, default='pending', db_index=True)
+    proposed_changes = models.JSONField('提議變更欄位', default=dict)
+    before_snapshot = models.JSONField('變更前快照', default=dict)
+    after_snapshot = models.JSONField('變更後快照', default=dict)
+    base_hash = models.CharField('樂觀鎖雜湊', max_length=64)
+    risk_level = models.CharField('風險等級', max_length=16, choices=RISK_CHOICES, default='standard', db_index=True)
+    reason = models.CharField('變更摘要與理由', max_length=300, blank=True)
+    ai_mode = models.CharField('產生模式', max_length=24, default='gemini')
+    expires_at = models.DateTimeField('有效期限', db_index=True)
+    resolved_at = models.DateTimeField('處理時間', null=True, blank=True)
+    audit_note = models.CharField('稽核備註', max_length=300, blank=True)
+    created_at = models.DateTimeField('建立時間', auto_now_add=True, db_index=True)
+
+    class Meta:
+        verbose_name = 'AI 遊戲變更稽核紀錄'
+        verbose_name_plural = 'AI 遊戲變更稽核紀錄'
+        ordering = ('-created_at',)
+        indexes = [
+            models.Index(fields=['status', 'expires_at']),
+        ]
+
+    def __str__(self):
+        return f'Proposal #{self.pk} · {self.game_title_snapshot} ({self.get_status_display()})'

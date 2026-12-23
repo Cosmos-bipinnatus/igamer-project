@@ -12,7 +12,13 @@ from django.utils.dateparse import parse_datetime
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
-from .agent_tools import VIEW_CATALOG
+from .agent_policy import (
+    EVENT_ANALYTICS_VIEWS,
+    VIEW_CATALOG,
+    can_access_analytics,
+    can_view_event_analytics,
+    resolve_staff_landing_url,
+)
 from .ai_gateway import get_ai_ui_config
 from .analytics_queries import (
     EVENTS,
@@ -153,8 +159,8 @@ def receive_feedback(request):
     page, rating, comment = item.get('page_id'), item.get('rating'), item.get('comment')
     if not isinstance(page, str) or page not in PAGES or rating not in ('like', 'dislike'):
         return error('請選擇有效頁面及評價')
-    if not isinstance(comment, str) or not 1 <= len(comment.strip()) <= 2000:
-        return error('請填寫 1～2000 字意見')
+    if not isinstance(comment, str) or '\x00' in comment or not 1 <= len(comment.strip()) <= 2000:
+        return error('請填寫 1～2000 字有效意見（不可含控制字元）')
     raw_phase = item.get('test_phase', '')
     if not isinstance(raw_phase, str) or raw_phase not in _ALLOWED_EVENT_PHASES:
         return error('test_phase 值不合法')
@@ -177,7 +183,10 @@ def receive_feedback(request):
 @staff_member_required
 @ensure_csrf_cookie
 def admin_index_redirect(request):
-    return redirect('analytics_dashboard')
+    landing_url = resolve_staff_landing_url(request.user)
+    if landing_url:
+        return redirect(landing_url)
+    return HttpResponse('您的員工帳號尚未獲授後台模組檢視權限，請聯絡超級管理員。', status=403)
 
 
 @staff_member_required
@@ -227,25 +236,34 @@ def export_feedback_csv(request):
 
 @staff_member_required
 def dashboard(request):
+    if not can_access_analytics(request.user):
+        return HttpResponse('需要營運分析檢視權限（games.view_analytics）', status=403)
+
     phase = request.GET.get('phase', 'all')
     time_range = request.GET.get('range', 'all')
     requested_view = request.GET.get('view', 'daily')
     initial_view = requested_view if requested_view in VIEW_CATALOG else 'daily'
 
+    can_view_event_metrics = can_view_event_analytics(request.user)
     can_view_feedback = request.user.has_perm('games.view_feedback')
     can_view_uievent = request.user.has_perm('games.view_uievent')
     can_edit_game = request.user.has_perm('games.change_game')
 
-    payload = build_dashboard_payload(phase=phase, time_range=time_range)
-    if not can_view_uievent:
-        payload['snapshots']['events'] = []
-        if initial_view == 'snap_events':
-            initial_view = 'daily'
-    if not can_view_feedback:
-        payload['snapshots']['feedback'] = []
-        payload['export_summary']['feedback_samples'] = []
-        if initial_view == 'snap_feedback':
-            initial_view = 'daily'
+    default_view = 'daily' if can_view_event_metrics else 'feedback'
+    if not can_view_event_metrics and initial_view in EVENT_ANALYTICS_VIEWS:
+        initial_view = default_view
+    if not can_view_uievent and initial_view == 'snap_events':
+        initial_view = default_view
+    if not can_view_feedback and initial_view in ('feedback', 'snap_feedback'):
+        initial_view = default_view
+
+    payload = build_dashboard_payload(
+        phase=phase,
+        time_range=time_range,
+        include_feedback=can_view_feedback,
+        include_events_snapshot=can_view_uievent,
+        include_event_analytics=can_view_event_metrics,
+    )
     ai_config = get_ai_ui_config()
 
     return render(
@@ -258,6 +276,7 @@ def dashboard(request):
             'initial_view': initial_view,
             'ai_config': ai_config,
             'view_catalog': VIEW_CATALOG,
+            'can_view_event_analytics': can_view_event_metrics,
             'can_view_feedback': can_view_feedback,
             'can_view_uievent': can_view_uievent,
             'can_edit_game': can_edit_game,

@@ -2,34 +2,76 @@
 <html lang="zh-TW">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>冰火姊妹：雙人合作 HTML5</title>
 <style>
-  body { margin: 0; background: #0f141c; color: #fff; font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; overflow: hidden; }
-  canvas { background: #1e2430; border: 2px solid #38bdf8; border-radius: 12px; }
-  .hud { margin-bottom: 10px; font-size: 15px; display: flex; gap: 24px; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; background: #0f141c; color: #f3f4f6; font-family: 'Segoe UI', 'PingFang TC', 'Microsoft JhengHei', sans-serif; overflow: hidden; user-select: none; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 8px 12px; gap: 8px; }
+  .hud { width: 100%; max-width: 720px; font-size: 13px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 6px 12px; background: #18202c; border: 1px solid #374151; border-radius: 10px; }
+  .stage { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+  canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; aspect-ratio: 720 / 400; background: #1e2430; border: 2px solid #38bdf8; border-radius: 12px; display: block; cursor: pointer; }
 </style>
 </head>
 <body>
   <div class="hud">
-    <span style="color:#f87171; font-weight:bold;">🔥 1P 火姊：[W][A][S][D] 移動</span>
-    <span style="color:#38bdf8; font-weight:bold;">❄️ 2P 冰妹：[↑][←][↓][→] 移動</span>
-    <span style="color:#fbbf24;">目標：收集同色寶石並兩人同時站上中央黃金神殿門！</span>
+    <span style="color:#f87171; font-weight:bold;">🔥 1P 火姊：[W][A][S][D]</span>
+    <span style="color:#38bdf8; font-weight:bold;">❄️ 2P 冰妹：[↑][←][↓][→]</span>
+    <span style="color:#fbbf24;">目標：收集同色寶石並同時站上黃金神殿門 ｜ [R] 重開</span>
   </div>
-  <canvas id="coopCanvas" width="720" height="400"></canvas>
+  <div class="stage">
+    <canvas id="coopCanvas" width="720" height="400"></canvas>
+  </div>
 
 <script>
 const canvas = document.getElementById('coopCanvas');
 const ctx = canvas.getContext('2d');
 
-const keys = {};
-window.addEventListener('keydown', e => keys[e.key] = true);
-window.addEventListener('keyup', e => keys[e.key] = false);
+const keys = Object.create(null);
+const PREVENT_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', ' ']);
+let won = false;
+
+function clearKeys() {
+  Object.keys(keys).forEach(k => { keys[k] = false; });
+}
 
 const p1 = { x: 80, y: 320, size: 26, color: '#ef4444', label: '火姊', gemCollected: false };
 const p2 = { x: 610, y: 320, size: 26, color: '#38bdf8', label: '冰妹', gemCollected: false };
 const redGem = { x: 140, y: 100, r: 12 };
 const blueGem = { x: 580, y: 100, r: 12 };
 const exitGate = { x: 320, y: 50, w: 80, h: 60 };
+
+function resetGame() {
+  p1.x = 80; p1.y = 320; p1.gemCollected = false;
+  p2.x = 610; p2.y = 320; p2.gemCollected = false;
+  clearKeys();
+  const wasWon = won;
+  won = false;
+  window.focus();
+  if (wasWon) requestAnimationFrame(draw);
+}
+
+window.addEventListener('pointerdown', () => {
+  window.focus();
+  if (won) resetGame();
+});
+window.addEventListener('blur', clearKeys);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) clearKeys();
+});
+
+window.addEventListener('keydown', e => {
+  if (PREVENT_KEYS.has(e.key) || PREVENT_KEYS.has(e.code)) {
+    e.preventDefault();
+  }
+  keys[e.key] = true;
+  if (e.code === 'KeyR' || (e.code === 'Space' && won)) {
+    resetGame();
+  }
+});
+window.addEventListener('keyup', e => {
+  keys[e.key] = false;
+});
 
 function update() {
   const speed = 4;
@@ -87,11 +129,15 @@ function draw() {
 
   // 雙人合作通關判定
   if (p1.gemCollected && p2.gemCollected && inGate(p1) && inGate(p2)) {
+    won = true;
     ctx.fillStyle = 'rgba(15, 20, 28, 0.85)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = '#34d399';
     ctx.font = 'bold 30px sans-serif';
-    ctx.fillText('🎉 雙人合作闖關成功！默契滿分！', canvas.width / 2, canvas.height / 2);
+    ctx.fillText('🎉 雙人合作闖關成功！默契滿分！', canvas.width / 2, canvas.height / 2 - 10);
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = '16px sans-serif';
+    ctx.fillText('按 [空白鍵] / [R] 或點擊畫面再玩一次', canvas.width / 2, canvas.height / 2 + 28);
     return;
   }
 

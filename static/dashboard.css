@@ -1,8 +1,15 @@
 /* i-Gamer L2 Split Dashboard + Agentic Skeleton Styles */
 
 body.ig-admin-shell #content {
-  padding: 12px 16px !important;
+  padding: 12px 16px 88px !important;
   max-width: 1760px !important;
+}
+
+.ig-dash [hidden],
+.ig-stage-card[hidden],
+.ig-cdn-notice[hidden],
+.chart-table[hidden] {
+  display: none !important;
 }
 
 .ig-dash {
@@ -94,34 +101,6 @@ body.ig-admin-shell #content {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-}
-
-.ig-mini-btn,
-.ig-mini-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--ig-border);
-  background: var(--ig-card);
-  color: var(--ig-text) !important;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  text-decoration: none !important;
-}
-
-.ig-mini-btn:hover,
-.ig-mini-link:hover,
-.ig-mini-btn.active {
-  border-color: var(--ig-primary);
-  color: var(--ig-primary) !important;
-}
-
-.ig-mini-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 
 .ig-export-status {
@@ -350,6 +329,17 @@ body.ig-admin-shell #content {
 
 .table-scroll {
   overflow-x: auto;
+}
+
+.table-scroll--capped {
+  max-height: 520px;
+  overflow-y: auto;
+}
+
+.table-scroll--capped .ig-snap-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
 }
 
 .nowrap {

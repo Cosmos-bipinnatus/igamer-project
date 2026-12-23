@@ -1,6 +1,5 @@
 import contextlib
 from functools import wraps
-import json
 import os
 
 from django.db import connections
@@ -8,15 +7,15 @@ from django.http import JsonResponse, StreamingHttpResponse
 from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_POST
 
-from .agent_tools import AgentContext, VIEW_CATALOG
+from .agent_policy import ScopePolicy, parse_bounded_int, resolve_staff_landing_url
 from .ai_gateway import (
     AgentEvent,
-    LocalRuleAgentProvider,
-    build_agent_provider,
+    run_agent_chat_stream,
     sanitize_api_key,
     sanitize_history,
 )
-from .analytics_queries import PHASES, TIME_RANGES
+from .game_proposals import commit_game_proposal, reject_game_proposal
+from .views import is_rate_limited, parse_json_or_error
 
 
 def staff_api_required(view_func):
@@ -32,141 +31,56 @@ def staff_api_required(view_func):
     return _wrapped
 
 
-def _parse_limited_json(request, max_bytes=32_768):
-    if len(request.body or b'') > max_bytes:
-        return None, JsonResponse({'ok': False, 'error': '請求內容超過長度上限'}, status=413)
-    try:
-        data = json.loads(request.body.decode('utf-8'))
-    except (UnicodeError, ValueError):
-        return None, JsonResponse({'ok': False, 'error': 'JSON 格式錯誤'}, status=400)
-    if not isinstance(data, dict):
-        return None, JsonResponse({'ok': False, 'error': '請求主體必須為 JSON 物件'}, status=400)
-    return data, None
-
-
 @sensitive_variables('raw_header_key', 'api_key')
 def _resolve_request_api_key(request, force_local=False) -> tuple[str, JsonResponse | None]:
     if force_local:
         return '', None
-    raw_header_key = request.META.get('HTTP_X_GEMINI_API_KEY', '')
-    if raw_header_key.strip():
-        header_key = sanitize_api_key(raw_header_key)
-        if not header_key:
-            return '', JsonResponse(
-                {'ok': False, 'error': 'Gemini API Key 格式不正確（僅限 10～256 位英數與可見符號，不可含空白）。'},
-                status=400,
-            )
-        return header_key, None
+    if 'HTTP_X_GEMINI_API_KEY' in request.META:
+        raw_header_key = request.META.get('HTTP_X_GEMINI_API_KEY', '')
+        if raw_header_key != '':
+            if raw_header_key != raw_header_key.strip() or not sanitize_api_key(raw_header_key):
+                return '', JsonResponse(
+                    {'ok': False, 'error': 'Gemini API Key 格式不正確（僅限 10～256 位英數與可見符號，不可含空白或換行）。'},
+                    status=400,
+                )
+            return raw_header_key, None
     return sanitize_api_key(os.environ.get('GEMINI_API_KEY', '')), None
 
 
 @require_POST
 @staff_api_required
 @sensitive_variables('api_key')
-def agent_nav_api(request):
-    """Top Bar Agent 1: Fast site-wide navigation command resolver (non-SSE JSON)."""
-    data, err_resp = _parse_limited_json(request, max_bytes=16_384)
+def agent_chat_api(request):
+    """Unified Admin AI Router (Fast-Path Nav, Scoped Analytics, Game Health & Controlled Proposals)."""
+    if resolve_staff_landing_url(request.user) is None:
+        return JsonResponse({'ok': False, 'error': '您的員工帳號尚未獲授任何後台模組權限'}, status=403)
+
+    if is_rate_limited(f'rl:agent:u:{request.user.pk}', limit=45, window_sec=60):
+        return JsonResponse({'ok': False, 'error': 'AI 請求過於頻繁，請稍候再試'}, status=429)
+
+    data, err_resp = parse_json_or_error(
+        request,
+        max_bytes=32_768,
+        error_payload=lambda ok, msg: {'ok': ok, 'error': msg},
+        require_dict=True,
+    )
     if err_resp:
         return err_resp
 
-    query = data.get('query', '')
-    if not isinstance(query, str) or not 1 <= len(query.strip()) <= 500:
-        return JsonResponse({'ok': False, 'error': '請輸入 1～500 字的導覽需求'}, status=400)
+    raw_message = data.get('message', '')
+    if not isinstance(raw_message, str) or '\x00' in raw_message or not 1 <= len(raw_message.strip()) <= 800:
+        return JsonResponse({'ok': False, 'error': '請輸入 1～800 字的有效提問或指令'}, status=400)
+    message = raw_message.strip()
 
-    phase = data.get('phase', 'all')
-    time_range = data.get('time_range', 'all')
-    ctx = AgentContext(
-        user=request.user,
-        agent_mode='global_nav',
-        phase=phase if phase in PHASES else 'all',
-        time_range=time_range if time_range in TIME_RANGES else 'all',
-    )
+    page_ctx = data.get('page_context')
+    if page_ctx is not None and not isinstance(page_ctx, dict):
+        return JsonResponse({'ok': False, 'error': 'page_context 必須為 JSON 物件'}, status=400)
 
-    use_ai = bool(data.get('use_ai', False))
-    api_key, key_err = _resolve_request_api_key(request, force_local=not use_ai)
-    if key_err:
-        return key_err
-    provider = (
-        build_agent_provider(api_key=api_key)
-        if api_key
-        else LocalRuleAgentProvider()
-    )
+    ctx, status_code, err_msg = ScopePolicy.build_and_authorize_context(request.user, page_ctx)
+    if ctx is None:
+        return JsonResponse({'ok': False, 'error': err_msg}, status=status_code)
 
-    with contextlib.closing(provider.run_stream(ctx, query.strip(), [])) as stream:
-        events = [{'event': ev.event, 'data': ev.data} for ev in stream]
-
-    error_ev = next((e['data'] for e in reversed(events) if e['event'] == 'error'), None)
-    if error_ev is not None:
-        resp = JsonResponse({
-            'ok': False,
-            'code': error_ev.get('code', 'ERROR'),
-            'error': error_ev.get('message', '導覽查詢失敗'),
-            'events': events,
-        })
-        resp['Cache-Control'] = 'no-store'
-        return resp
-
-    text_parts = [e['data'].get('text', '') for e in events if e['event'] == 'delta']
-    actions = []
-    for e in events:
-        if e['event'] == 'tool_result':
-            actions.extend(e['data'].get('actions') or [])
-
-    done_ev = next((e['data'] for e in reversed(events) if e['event'] == 'done'), {})
-    actual_mode = done_ev.get('mode', 'local_rule')
-    resp = JsonResponse({
-        'ok': True,
-        'mode': actual_mode,
-        'text': ''.join(text_parts),
-        'actions': actions,
-        'events': events,
-    })
-    resp['Cache-Control'] = 'no-store'
-    return resp
-
-
-@require_POST
-@staff_api_required
-@sensitive_variables('api_key')
-def agent_analyze_api(request):
-    """Right-pane Agent 2: Strictly scoped current-UI analyzer (SSE or JSON fallback)."""
-    data, err_resp = _parse_limited_json(request, max_bytes=32_768)
-    if err_resp:
-        return err_resp
-
-    message = data.get('message', '')
-    if not isinstance(message, str) or not 1 <= len(message.strip()) <= 800:
-        return JsonResponse({'ok': False, 'error': '請輸入 1～800 字的分析提問'}, status=400)
-
-    active_ctx = data.get('active_context')
-    if not isinstance(active_ctx, dict):
-        return JsonResponse({'ok': False, 'error': '缺少 active_context 範圍設定'}, status=400)
-
-    view_id = str(active_ctx.get('view_id', '')).strip()
-    if view_id not in VIEW_CATALOG:
-        return JsonResponse({'ok': False, 'error': '無效的工作台視圖範圍'}, status=400)
-    if view_id == 'snap_events' and not request.user.has_perm('games.view_uievent'):
-        return JsonResponse({'ok': False, 'error': '需要行為事件檢視權限'}, status=403)
-    if view_id == 'snap_feedback' and not request.user.has_perm('games.view_feedback'):
-        return JsonResponse({'ok': False, 'error': '需要回饋紀錄檢視權限'}, status=403)
-
-    expected_view_type = VIEW_CATALOG[view_id]['view_type']
-    view_type = str(active_ctx.get('view_type', expected_view_type)).strip()
-    if view_type != expected_view_type:
-        return JsonResponse({'ok': False, 'error': '視圖類型與識別碼不相符'}, status=400)
-
-    phase = str(active_ctx.get('phase', 'all')).strip()
-    time_range = str(active_ctx.get('time_range', 'all')).strip()
-    ctx = AgentContext(
-        user=request.user,
-        agent_mode='context_analyst',
-        view_type=view_type,
-        view_id=view_id,
-        phase=phase if phase in PHASES else 'all',
-        time_range=time_range if time_range in TIME_RANGES else 'all',
-    )
-
-    # Fail-closed context-key binding on history so switching or omitting never leaks prior view data
+    # Fail-closed context-key binding on history so switching scopes/views never leaks prior data or taint
     req_context_key = str(data.get('context_key', '')).strip()
     history = sanitize_history(data.get('history')) if req_context_key == ctx.context_key else []
 
@@ -174,29 +88,47 @@ def agent_analyze_api(request):
     api_key, key_err = _resolve_request_api_key(request, force_local=force_local)
     if key_err:
         return key_err
-    provider = build_agent_provider(api_key=api_key)
 
     accept = request.headers.get('Accept', '')
     wants_json = 'application/json' in accept and 'text/event-stream' not in accept
     if data.get('stream') is False or wants_json:
-        with contextlib.closing(provider.run_stream(ctx, message.strip(), history)) as stream:
-            events = [{'event': ev.event, 'data': ev.data} for ev in stream]
+        connections.close_all()
+        try:
+            with contextlib.closing(
+                run_agent_chat_stream(ctx, message, history, api_key=api_key, force_local=force_local)
+            ) as stream:
+                events = [{'event': ev.event, 'data': ev.data} for ev in stream]
+        finally:
+            connections.close_all()
+
         error_ev = next((e['data'] for e in reversed(events) if e['event'] == 'error'), None)
+        done_ev = next((e['data'] for e in reversed(events) if e['event'] == 'done'), {})
         final_text = ''.join(e['data'].get('text', '') for e in events if e['event'] == 'delta')
         actions = []
+        cards = []
+        proposals = []
         for e in events:
             if e['event'] == 'tool_result':
                 actions.extend(e['data'].get('actions') or [])
+                card = e['data'].get('card')
+                if isinstance(card, dict):
+                    cards.append(card)
+                    if card.get('kind') == 'proposal_confirm':
+                        proposals.append(card)
+
         payload = {
             'ok': error_ev is None,
+            'mode': done_ev.get('mode', 'local_rule'),
             'context_key': ctx.context_key,
             'final_text': final_text,
+            'cards': cards,
             'actions': actions,
+            'proposals': proposals,
             'events': events,
         }
         if error_ev is not None:
             payload['code'] = error_ev.get('code', 'ERROR')
-            payload['error'] = error_ev.get('message', '分析發生錯誤')
+            payload['error'] = error_ev.get('message', '處理請求時發生錯誤')
         resp = JsonResponse(payload)
         resp['Cache-Control'] = 'no-store'
         return resp
@@ -206,13 +138,15 @@ def agent_analyze_api(request):
         connections.close_all()
         try:
             yield ': init\n\n'
-            with contextlib.closing(provider.run_stream(ctx, message.strip(), history)) as stream:
+            with contextlib.closing(
+                run_agent_chat_stream(ctx, message, history, api_key=api_key, force_local=force_local)
+            ) as stream:
                 for ev in stream:
                     yield ev.to_sse()
         except Exception:
             yield AgentEvent('error', {
                 'code': 'STREAM_ERROR',
-                'message': '串流分析過程中發生非預期錯誤，請稍後再試或改用離線規則模式。',
+                'message': '串流處理過程中發生非預期錯誤，請稍後再試或改用離線規則模式。',
                 'can_fallback_local': True,
             }).to_sse()
         finally:
@@ -221,4 +155,34 @@ def agent_analyze_api(request):
     resp = StreamingHttpResponse(event_stream(), content_type='text/event-stream; charset=utf-8')
     resp['Cache-Control'] = 'no-cache, no-store, must-revalidate'
     resp['X-Accel-Buffering'] = 'no'
+    return resp
+
+
+@require_POST
+@staff_api_required
+def agent_proposal_commit_api(request, proposal_id: int):
+    """Human-only confirmation endpoint to commit a validated Game update proposal."""
+    if is_rate_limited(f'rl:prop:u:{request.user.pk}', limit=30, window_sec=60):
+        return JsonResponse({'ok': False, 'error': '提案操作過於頻繁，請稍候再試'}, status=429)
+    pid, err_kind = parse_bounded_int(proposal_id)
+    if err_kind or pid is None:
+        return JsonResponse({'ok': False, 'error': '找不到該變更提案'}, status=404)
+    status_code, payload = commit_game_proposal(request.user, pid)
+    resp = JsonResponse(payload, status=status_code)
+    resp['Cache-Control'] = 'no-store'
+    return resp
+
+
+@require_POST
+@staff_api_required
+def agent_proposal_reject_api(request, proposal_id: int):
+    """Human-only endpoint to cancel a pending Game update proposal."""
+    if is_rate_limited(f'rl:prop:u:{request.user.pk}', limit=30, window_sec=60):
+        return JsonResponse({'ok': False, 'error': '提案操作過於頻繁，請稍候再試'}, status=429)
+    pid, err_kind = parse_bounded_int(proposal_id)
+    if err_kind or pid is None:
+        return JsonResponse({'ok': False, 'error': '找不到該變更提案'}, status=404)
+    status_code, payload = reject_game_proposal(request.user, pid)
+    resp = JsonResponse(payload, status=status_code)
+    resp['Cache-Control'] = 'no-store'
     return resp

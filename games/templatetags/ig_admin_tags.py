@@ -4,6 +4,7 @@ from django import template
 
 from games.ai_gateway import get_ai_ui_config
 from games.analytics_queries import EVENT_LABELS, LABELS, PHASE_LABELS
+from games.constants import RATING_PRESETS
 
 register = template.Library()
 
@@ -20,21 +21,21 @@ _FILTER_TITLE_MAP = {
     'rating': '評價',
     'created at': '提交時間',
     'created_at': '提交時間',
+    '建立時間': '建立時間',
     'category': '分類',
     '分類': '分類',
     'rating level': '年齡分級',
     'rating_level': '年齡分級',
     '年齡下限': '年齡分級',
     '遊玩狀態': '遊玩狀態',
+    'status': '狀態',
+    '狀態': '狀態',
+    'risk level': '風險等級',
+    'risk_level': '風險等級',
+    '風險等級': '風險等級',
 }
 
-_RATING_LEVEL_LABELS = {
-    '0': '0+ 普通級',
-    '6': '6+ 保護級',
-    '12': '12+ 輔十二',
-    '15': '15+ 輔十五',
-    '18': '18+ 限制級',
-}
+_RATING_LEVEL_LABELS = {str(lvl): label for lvl, (label, _) in RATING_PRESETS.items()}
 
 _VALUE_LABEL_MAP = {
     **LABELS,
@@ -53,6 +54,8 @@ def _translate_choice_display(title_key: str, raw_display: str) -> str:
     else:
         core, suffix = text, ''
     if core in ('', '-', '—', '(None)', '(空白)', '未知'):
+        if title_key in ('test phase', 'test_phase', '測試階段') and core in ('', '-', '—', '(None)', '(空白)'):
+            return f'未標記{suffix}'
         return f'{core}{suffix}'
     if title_key in ('rating level', 'rating_level', '年齡下限'):
         mapped = _RATING_LEVEL_LABELS.get(core, core)

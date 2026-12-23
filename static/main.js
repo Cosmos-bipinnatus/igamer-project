@@ -43,9 +43,9 @@ function applyFilters() {
   });
 
   if (sort === 'rating') {
-    filteredGames.sort((a, b) => a.rating_level - b.rating_level);
+    filteredGames.sort((a, b) => (a.rating_level - b.rating_level) || (b.score - a.score) || (a.id - b.id));
   } else {
-    filteredGames.sort((a, b) => b.score - a.score);
+    filteredGames.sort((a, b) => (b.score - a.score) || (a.id - b.id));
   }
 
   renderGameGrid(filteredGames);
@@ -138,7 +138,11 @@ function setupSearchListeners() {
     }
 
     if (filteredGames.length > 0) {
-      dropdown.innerHTML = filteredGames.map(g => `
+      const topMatches = filteredGames.slice(0, 8);
+      const moreHtml = filteredGames.length > 8
+        ? `<div class="suggestion-more">還有 ${filteredGames.length - 8} 款符合遊戲，請於下方列表檢視</div>`
+        : '';
+      dropdown.innerHTML = topMatches.map(g => `
         <div class="suggestion-item" onclick="openGameDetail(${Number(g.id)}); document.getElementById('searchDropdown').classList.add('hidden');">
           <div>
             <strong>${escapeHtml(g.title)}</strong> <small style="color:#9ca3af;">(${escapeHtml(g.en_title)})</small>
@@ -146,7 +150,7 @@ function setupSearchListeners() {
           </div>
           <span class="rating-badge ${g.rating_level >= 18 ? 'rate-18' : (g.rating_level >= 12 ? 'rate-12' : 'rate-6')}">${escapeHtml(g.rating_label)}</span>
         </div>
-      `).join('');
+      `).join('') + moreHtml;
       dropdown.classList.remove('hidden');
     } else {
       dropdown.classList.add('hidden');
@@ -245,20 +249,20 @@ function renderVisualControls(type) {
     return `
       <div class="controls-grid">
         <div class="control-card" style="border-color:#ef4444;">
-          <h4 style="color:#f87171;">🔥 1P 玩家一 (火姊 / 左側鍵盤)</h4>
+          <h4 style="color:#f87171;">🔥 1P 玩家一 (左側鍵盤 WASD)</h4>
           <div class="kbd-group">
             <div class="kbd-row"><div class="kbd-key">W</div></div>
             <div class="kbd-row"><div class="kbd-key">A</div><div class="kbd-key">S</div><div class="kbd-key">D</div></div>
           </div>
-          <p style="font-size:13px; color:#9ca3af;">[W] 跳躍 ｜ [A][D] 左右移動</p>
+          <p style="font-size:13px; color:#9ca3af;">[W][A][S][D] 移動與跳躍控制</p>
         </div>
         <div class="control-card" style="border-color:#38bdf8;">
-          <h4 style="color:#38bdf8;">❄️ 2P 玩家二 (冰妹 / 右側方向鍵)</h4>
+          <h4 style="color:#38bdf8;">❄️ 2P 玩家二 (右側方向鍵)</h4>
           <div class="kbd-group">
             <div class="kbd-row"><div class="kbd-key">↑</div></div>
             <div class="kbd-row"><div class="kbd-key">←</div><div class="kbd-key">↓</div><div class="kbd-key">→</div></div>
           </div>
-          <p style="font-size:13px; color:#9ca3af;">[↑] 跳躍 ｜ [←][→] 左右移動</p>
+          <p style="font-size:13px; color:#9ca3af;">[↑][←][↓][→] 移動與跳躍控制</p>
         </div>
       </div>
     `;
@@ -391,7 +395,7 @@ function launchActiveGameplay(game) {
   const safeGameUrl = escapeHtml(game.game_url);
 
   const gameViewportHTML = isPlayable
-    ? `<iframe id="gameIframe" src="${safeGameUrl}" style="width:100%; height:500px; border:2px solid #38bdf8; border-radius:16px; background:#000;" allowfullscreen></iframe>`
+    ? `<iframe id="gameIframe" src="${safeGameUrl}" sandbox="allow-scripts" style="width:100%; height:500px; border:2px solid #38bdf8; border-radius:16px; background:#000;" allowfullscreen></iframe>`
     : `<div style="height:440px; border-radius:16px; background:${safeCover}; display:flex; flex-direction:column; align-items:center; justify-content:center; border:2px solid #38bdf8;">
          <div style="background:rgba(15,20,28,0.88); padding:28px 40px; border-radius:16px; text-align:center;">
            <h2 style="margin-bottom:8px;">🎮 ${safeTitle} — 展示預覽畫面</h2>
@@ -426,9 +430,17 @@ function launchActiveGameplay(game) {
   document.getElementById('detailView').classList.add('hidden');
   playSection.classList.remove('hidden');
 
-  // 自動聚焦至遊戲 iframe，讓玩家直接按鍵盤即可操作
+  // 自動聚焦至沙盒遊戲 iframe，讓玩家直接按鍵盤即可操作
   const iframe = document.getElementById('gameIframe');
-  if (iframe) iframe.onload = () => iframe.contentWindow?.focus();
+  if (iframe) iframe.onload = () => focusGameIframe(iframe);
+}
+
+function focusGameIframe(iframe) {
+  if (!iframe) return;
+  iframe.focus();
+  try {
+    iframe.contentWindow?.focus();
+  } catch (_) {}
 }
 
 function reloadGameIframe() {
@@ -436,7 +448,7 @@ function reloadGameIframe() {
   const iframe = document.getElementById('gameIframe');
   if (iframe) {
     iframe.src = iframe.src;
-    iframe.onload = () => iframe.contentWindow?.focus();
+    iframe.onload = () => focusGameIframe(iframe);
   }
 }
 

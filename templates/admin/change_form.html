@@ -14,17 +14,26 @@
       {% endif %}
       <h1>
         {{ title }}{% if original %}：{{ original }}{% endif %}
-        {% if opts.model_name == 'uievent' or opts.model_name == 'feedback' %}
+        {% if opts.model_name == 'uievent' or opts.model_name == 'feedback' or opts.model_name == 'adminactionproposal' %}
           <span class="ig-badge ig-badge--amber">🔒 唯讀檢視</span>
         {% endif %}
       </h1>
-      {% if opts.model_name == 'profile' or opts.model_name == 'user' %}
+      {% if opts.model_name == 'game' or opts.model_name == 'adminactionproposal' %}
+        {% if perms.games.view_adminactionproposal %}
+          <nav class="ig-subtabs" aria-label="遊戲管理子分頁">
+            {% if perms.games.view_game or perms.games.change_game %}
+              <a href="{% url 'admin:games_game_changelist' %}" class="ig-subtab{% if opts.model_name == 'game' %} active{% endif %}"{% if opts.model_name == 'game' %} aria-current="page"{% endif %}>🕹️ 遊戲目錄清單</a>
+            {% endif %}
+            <a href="{% url 'admin:games_adminactionproposal_changelist' %}" class="ig-subtab{% if opts.model_name == 'adminactionproposal' %} active{% endif %}"{% if opts.model_name == 'adminactionproposal' %} aria-current="page"{% endif %}>📜 AI 變更稽核紀錄</a>
+          </nav>
+        {% endif %}
+      {% elif opts.model_name == 'profile' or opts.model_name == 'user' %}
         <nav class="ig-subtabs" aria-label="會員與帳號子分頁">
-          {% if perms.games.view_profile %}
-            <a href="{% url 'admin:games_profile_changelist' %}" class="ig-subtab{% if opts.model_name == 'profile' %} active{% endif %}">👤 會員年齡檔案</a>
+          {% if perms.games.view_profile or perms.games.change_profile %}
+            <a href="{% url 'admin:games_profile_changelist' %}" class="ig-subtab{% if opts.model_name == 'profile' %} active{% endif %}"{% if opts.model_name == 'profile' %} aria-current="page"{% endif %}>👤 會員年齡檔案</a>
           {% endif %}
-          {% if perms.auth.view_user %}
-            <a href="{% url 'admin:auth_user_changelist' %}" class="ig-subtab{% if opts.model_name == 'user' %} active{% endif %}">🔐 帳號與員工權限</a>
+          {% if perms.auth.view_user or perms.auth.change_user %}
+            <a href="{% url 'admin:auth_user_changelist' %}" class="ig-subtab{% if opts.model_name == 'user' %} active{% endif %}"{% if opts.model_name == 'user' %} aria-current="page"{% endif %}>🔐 帳號與員工權限</a>
           {% endif %}
         </nav>
       {% endif %}
@@ -35,7 +44,9 @@
         {% if original and original.pk %}
           <a href="/games/{{ original.pk }}/" target="_blank" rel="noopener noreferrer" class="ig-btn-outline ig-btn-sm">🌐 前台遊戲頁 ↗</a>
         {% endif %}
-        <a href="{% url 'analytics_dashboard' %}?view=snap_games" class="ig-jump-dash-pill">📊 遊戲健康度快照 ↗</a>
+        {% if perms.games.view_analytics or perms.games.view_uievent %}
+          <a href="{% url 'analytics_dashboard' %}?view=snap_games" class="ig-jump-dash-pill">📊 遊戲健康度快照 ↗</a>
+        {% endif %}
       {% elif opts.model_name == 'uievent' and perms.games.view_uievent %}
         <a href="{% url 'analytics_dashboard' %}?view=snap_events" class="ig-jump-dash-pill">📊 事件樣本快照 ↗</a>
       {% elif opts.model_name == 'feedback' and perms.games.view_feedback %}

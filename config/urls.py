@@ -4,8 +4,17 @@ from games import views, analytics, admin_agent_views
 urlpatterns = [
     path('admin/dashboard/', analytics.dashboard, name='analytics_dashboard'),
     path('admin/dashboard/export/feedback/', analytics.export_feedback_csv, name='analytics_export_feedback_csv'),
-    path('admin/api/agent/nav/', admin_agent_views.agent_nav_api, name='admin_agent_nav'),
-    path('admin/api/agent/analyze/', admin_agent_views.agent_analyze_api, name='admin_agent_analyze'),
+    path('admin/api/agent/chat/', admin_agent_views.agent_chat_api, name='admin_agent_chat'),
+    path(
+        'admin/api/agent/proposals/<int:proposal_id>/commit/',
+        admin_agent_views.agent_proposal_commit_api,
+        name='admin_agent_proposal_commit',
+    ),
+    path(
+        'admin/api/agent/proposals/<int:proposal_id>/reject/',
+        admin_agent_views.agent_proposal_reject_api,
+        name='admin_agent_proposal_reject',
+    ),
     path('api/events/', analytics.receive_event, name='receive_event'),
     path('api/feedback/', analytics.receive_feedback, name='receive_feedback'),
     path('admin/', analytics.admin_index_redirect, name='admin_root_redirect'),

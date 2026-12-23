@@ -31,7 +31,7 @@
   };
 
   function getContextKey() {
-    return `${state.viewType}:${state.viewId}:${state.phase}:${state.timeRange}`;
+    return `dashboard:${state.viewId}:${state.phase}:${state.timeRange}`;
   }
 
   function getThemeColors() {
@@ -273,11 +273,10 @@
     btn.addEventListener('click', () => {
       if (state.cdnFailed) return;
       const hostId = btn.getAttribute('data-table-toggle');
-      state.tableOpen[hostId] = !state.tableOpen[hostId];
       const entry = state.charts[hostId];
-      if (entry && entry.table) {
-        entry.table.hidden = !state.tableOpen[hostId];
-      }
+      if (!entry || !entry.table) return;
+      state.tableOpen[hostId] = !state.tableOpen[hostId];
+      entry.table.hidden = !state.tableOpen[hostId];
       btn.classList.toggle('active', Boolean(state.tableOpen[hostId]));
     });
   });
@@ -289,15 +288,18 @@
       state.allTablesOpen = !state.allTablesOpen;
       allTablesBtn.classList.toggle('active', state.allTablesOpen);
       Object.entries(state.charts).forEach(([hostId, entry]) => {
+        state.tableOpen[hostId] = state.allTablesOpen;
         if (entry && entry.table) {
-          entry.table.hidden = !(state.allTablesOpen || state.tableOpen[hostId]);
+          entry.table.hidden = !state.allTablesOpen;
         }
+        const toggleBtn = document.querySelector(`.ig-table-toggle[data-table-toggle="${hostId}"]`);
+        if (toggleBtn) toggleBtn.classList.toggle('active', state.allTablesOpen);
       });
     });
   }
 
-  // Sync chart colors when light/dark theme toggles
-  const themeObserver = new MutationObserver(() => {
+  // Sync chart colors when light/dark theme or system auto color-scheme changes
+  function syncChartThemeColors() {
     const c = getThemeColors();
     Object.values(state.charts).forEach(({ chart }) => {
       if (!chart) return;
@@ -312,8 +314,17 @@
       chart.options.scales.y.grid.color = c.gridColor;
       chart.update('none');
     });
-  });
+  }
+  const themeObserver = new MutationObserver(syncChartThemeColors);
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  const colorSchemeMql = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+  if (colorSchemeMql && typeof colorSchemeMql.addEventListener === 'function') {
+    colorSchemeMql.addEventListener('change', () => {
+      if (document.documentElement.getAttribute('data-theme') === 'auto') {
+        syncChartThemeColors();
+      }
+    });
+  }
 
   // 2. View Switcher + Context Broadcast for Global Floating AI Widget
   function buildContextDetail() {
@@ -327,7 +338,7 @@
     };
   }
 
-  function switchWorkspaceView(viewId, highlight = false) {
+  function switchWorkspaceView(viewId, highlight = false, userTriggered = false) {
     const btn = Array.from(document.querySelectorAll('.ig-view-btn')).find(
       (b) => b.getAttribute('data-view-id') === viewId
     );
@@ -337,7 +348,9 @@
     state.viewType = btn.getAttribute('data-view-type') || 'chart';
 
     document.querySelectorAll('.ig-view-btn').forEach((b) => {
-      b.classList.toggle('active', b.getAttribute('data-view-id') === viewId);
+      const active = b.getAttribute('data-view-id') === viewId;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
     });
 
     // Sync top filter pills ?view= parameter so clicking time/phase preserves active view
@@ -349,18 +362,26 @@
       } catch (e) {}
     });
 
+    let matchedCard = null;
     document.querySelectorAll('.ig-stage-card[data-panel-id]').forEach((card) => {
       const pid = card.getAttribute('data-panel-id');
       const match = pid === viewId;
       const isChartCard = !pid.startsWith('snap_');
-      // In CDN fallback mode, keep all 6 chart tables visible on the page
+      // In CDN fallback mode, keep all rendered chart tables visible on the page
       card.hidden = state.cdnFailed && isChartCard ? false : !match;
       card.classList.remove('ig-highlight-focus');
-      if (match && highlight) {
-        card.classList.add('ig-highlight-focus');
-        setTimeout(() => card.classList.remove('ig-highlight-focus'), 1600);
+      if (match) {
+        matchedCard = card;
+        if (highlight) {
+          card.classList.add('ig-highlight-focus');
+          setTimeout(() => card.classList.remove('ig-highlight-focus'), 1600);
+        }
       }
     });
+    if (state.cdnFailed && matchedCard && (highlight || userTriggered) && typeof matchedCard.scrollIntoView === 'function') {
+      const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      matchedCard.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
+    }
 
     // Resize chart if switching to a chart view
     const hostMap = {
@@ -391,7 +412,7 @@
 
   document.querySelectorAll('.ig-view-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      switchWorkspaceView(btn.getAttribute('data-view-id'), false);
+      switchWorkspaceView(btn.getAttribute('data-view-id'), false, true);
     });
   });
 
@@ -436,6 +457,77 @@
   }
   applyFeedbackFilter();
 
+  // 3b. Games health snapshot client-side filter & sort (scales cleanly to 10-20+ games)
+  const gamesTable = document.getElementById('igGamesSnapTable');
+  const gameHealthGroup = document.getElementById('igGameHealthFilter');
+  const gameCategorySelect = document.getElementById('igGameCategoryFilter');
+  const gameSortSelect = document.getElementById('igGameSortSelect');
+  const gameCountText = document.getElementById('igGameSnapCount');
+  let gameHealthFilter = 'all';
+
+  function applyGamesSnapshotFilterAndSort() {
+    if (!gamesTable) return;
+    const tbody = gamesTable.tBodies[0];
+    if (!tbody) return;
+    const rows = Array.from(tbody.querySelectorAll('tr[data-game-health]'));
+    const catVal = gameCategorySelect ? gameCategorySelect.value : 'all';
+    const sortVal = gameSortSelect ? gameSortSelect.value : 'default';
+
+    const healthRank = (h) => (h === 'missing_asset' ? 0 : (h === 'preview' ? 1 : 2));
+    rows.sort((a, b) => {
+      const aScore = Number(a.getAttribute('data-game-score')) || 0;
+      const bScore = Number(b.getAttribute('data-game-score')) || 0;
+      const aId = Number(a.getAttribute('data-game-id')) || 0;
+      const bId = Number(b.getAttribute('data-game-id')) || 0;
+      if (sortVal === 'play_desc') {
+        const aPlay = Number(a.getAttribute('data-game-play')) || 0;
+        const bPlay = Number(b.getAttribute('data-game-play')) || 0;
+        return (bPlay - aPlay) || (bScore - aScore) || (aId - bId);
+      }
+      if (sortVal === 'detail_desc') {
+        const aDet = Number(a.getAttribute('data-game-detail')) || 0;
+        const bDet = Number(b.getAttribute('data-game-detail')) || 0;
+        return (bDet - aDet) || (bScore - aScore) || (aId - bId);
+      }
+      if (sortVal === 'issue_first') {
+        const aRank = healthRank(a.getAttribute('data-game-health') || '');
+        const bRank = healthRank(b.getAttribute('data-game-health') || '');
+        return (aRank - bRank) || (bScore - aScore) || (aId - bId);
+      }
+      return (bScore - aScore) || (aId - bId);
+    });
+
+    let shown = 0;
+    rows.forEach((tr) => {
+      tbody.appendChild(tr);
+      const matchHealth = gameHealthFilter === 'all' || tr.getAttribute('data-game-health') === gameHealthFilter;
+      const matchCat = catVal === 'all' || tr.getAttribute('data-game-category') === catVal;
+      const visible = matchHealth && matchCat;
+      tr.hidden = !visible;
+      if (visible) shown += 1;
+    });
+    if (gameCountText) {
+      gameCountText.textContent = `顯示 ${shown} / ${rows.length} 款`;
+    }
+  }
+
+  if (gameHealthGroup) {
+    gameHealthGroup.querySelectorAll('[data-game-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        gameHealthFilter = btn.getAttribute('data-game-filter') || 'all';
+        gameHealthGroup.querySelectorAll('[data-game-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+        applyGamesSnapshotFilterAndSort();
+      });
+    });
+  }
+  if (gameCategorySelect) {
+    gameCategorySelect.addEventListener('change', applyGamesSnapshotFilterAndSort);
+  }
+  if (gameSortSelect) {
+    gameSortSelect.addEventListener('change', applyGamesSnapshotFilterAndSort);
+  }
+  applyGamesSnapshotFilterAndSort();
+
   // 4. Safe Exports (JSON & UTF-8 BOM CSV with Formula Injection Guard)
   const exportStatus = document.getElementById('igExportStatus');
   function setExportStatus(msg) {
@@ -448,7 +540,7 @@
 
   function safeCsvCell(raw) {
     let s = raw === null || raw === undefined ? '' : String(raw);
-    if (/^[\s\t\r\n]*[=+\-@]|^[\t\r\n]/.test(s)) {
+    if (/^[\s\t\r\n]*[=+\-@|]|^[\t\r\n]/.test(s)) {
       s = "'" + s;
     }
     return `"${s.replace(/"/g, '""')}"`;
@@ -499,12 +591,12 @@
         ['區塊', '項目', '數值', '補充說明'],
         ['篩選範圍', '測試階段', exportSummary.scope.phase_label, ''],
         ['篩選範圍', '時間範圍', exportSummary.scope.time_range_label, exportSummary.scope.feedback_phase_note],
-        ['KPI', '總行為事件', k.total, ''],
-        ['KPI', '工作階段數', k.sessions, `平均 ${k.avg_events_per_session ?? 0} 筆/階段（不等於人數）`],
-        ['KPI', '按讚 / 倒讚', `${k.likes} / ${k.dislikes}`, `按讚率 ${likeRateText}`],
-        ['KPI', '搜尋零結果', `${k.zero_result_searches} / ${k.search_count}`, `佔搜尋 ${zeroRateText}`],
-        ['KPI', '表單驗證失敗 / 通過', `${k.form_invalid_count} / ${k.form_validated_count}`, `失敗率 ${formFailText}`],
-        ['KPI', '遊玩轉換率', playConvText, `進入遊玩階段 ${k.play_sessions ?? 0}`],
+        ['KPI', '總行為事件', k.total !== null && k.total !== undefined ? k.total : '無權限', ''],
+        ['KPI', '工作階段數', k.sessions !== null && k.sessions !== undefined ? k.sessions : '無權限', k.avg_events_per_session !== null && k.avg_events_per_session !== undefined ? `平均 ${k.avg_events_per_session} 筆/階段（不等於人數）` : '無權限'],
+        ['KPI', '按讚 / 倒讚', k.likes !== null && k.likes !== undefined ? `${k.likes} / ${k.dislikes}` : '無權限', `按讚率 ${likeRateText}`],
+        ['KPI', '搜尋零結果', k.search_count !== null && k.search_count !== undefined ? `${k.zero_result_searches} / ${k.search_count}` : '無權限', `佔搜尋 ${zeroRateText}`],
+        ['KPI', '表單驗證失敗 / 通過', k.form_invalid_count !== null && k.form_invalid_count !== undefined ? `${k.form_invalid_count} / ${k.form_validated_count}` : '無權限', `失敗率 ${formFailText}`],
+        ['KPI', '遊玩轉換率', playConvText, k.play_sessions !== null && k.play_sessions !== undefined ? `進入遊玩階段 ${k.play_sessions}` : '無權限'],
       ];
       const charts = exportSummary.charts || {};
       const dDaily = charts.daily || {};
