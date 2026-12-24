@@ -26,37 +26,36 @@
 
 ## 2. 常用開發與驗證指令（Windows PowerShell）
 
-本專案使用位於 `.venv\` 的 Python 3.12 虛擬環境。
+本專案使用位於 `.venv\` 的 Python 虛擬環境，並提供統一檢查腳本 [scripts/check.ps1](scripts/check.ps1)（完整測試分層、覆蓋率門檻與維護守則詳見 [TESTING.md](TESTING.md)）。
 
 ```powershell
-# Django 設定與模型檢查（強制隔離至記憶體 SQLite，絕不誤動 Neon DB）
+# 統一檢查入口（自動強制記憶體 SQLite 與 config.settings_test，絕不誤動 Neon DB）
+.\scripts\check.ps1 -Level quick   # ruff + node --check + 快速後端／靜態測試 + JS 單元
+.\scripts\check.ps1 -Level full    # 加入 manage.py check、validate_games --strict、覆蓋率報告與四大安全模組 >= 90%
+.\scripts\check.ps1 -Level e2e     # Playwright E2E 與 12 款 HTML5 遊戲執行期檢查
+
+# 獨立執行後端 + 靜態守門測試（預設略過 e2e）
+$env:DATABASE_URL='sqlite:///:memory:'
+.\.venv\Scripts\python.exe -m pytest -q
+
+# 僅執行安全與不變量測試 / 前端 JS 單元測試
+.\.venv\Scripts\python.exe -m pytest -m security -q
+npm run test:js
+
+# Django 設定與遊戲目錄靜態安全驗證
 $env:DATABASE_URL='sqlite:///:memory:'
 .\.venv\Scripts\python.exe manage.py check
-
-# 執行完整後端單元測試（43 個測試；務必指定記憶體 SQLite）
-$env:DATABASE_URL='sqlite:///:memory:'
-.\.venv\Scripts\python.exe manage.py test
-
-# 遊戲目錄與 HTML5 規格書靜態安全驗證（新增或修改遊戲後必跑）
-$env:DATABASE_URL='sqlite:///:memory:'
 .\.venv\Scripts\python.exe manage.py validate_games --strict
 
 # 資料庫遷移與冪等遊戲種子資料寫入（本地 SQLite，零 DB 遷移衝突）
 .\.venv\Scripts\python.exe manage.py migrate
 .\.venv\Scripts\python.exe manage.py seed_games
 
-# 前端 JS 語法檢查（有修改 JS 時必跑）
-node --check static/main.js
-node --check static/tracker.js
-node --check static/feedback.js
-node --check static/admin_shell.js
-node --check static/dashboard.js
-
 # 啟動本機開發伺服器
 .\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
 ```
 
-> ⚠️ **安全提醒**：在未確認 `.env` 連線目標前，執行 `manage.py test` 或驗證腳本時**一律顯式設定** `$env:DATABASE_URL='sqlite:///:memory:'`（或隔離臨時 SQLite 檔）。絕不可讀取或印出 `.env` 內容。
+> ⚠️ **安全提醒**：`pytest.ini` 已固定指向 [config/settings_test.py](config/settings_test.py)（記憶體 SQLite + `tests/conftest.py` 非 SQLite 立即中止防護）；手動執行 `manage.py` 驗證指令時仍**一律顯式設定** `$env:DATABASE_URL='sqlite:///:memory:'`。絕不可讀取或印出 `.env` 內容。
 
 ---
 
@@ -82,7 +81,10 @@ node --check static/dashboard.js
 | [games/management/commands/seed_games.py](games/management/commands/seed_games.py) | 讀取 `catalog.json` 執行兩階段無衝突冪等同步（不覆蓋後台編輯、自動相容既有 `legacy_pk` 與 Neon 資料庫） |
 | [games/management/commands/scaffold_game.py](games/management/commands/scaffold_game.py) | 一鍵建立合規暗色 HTML5 遊戲骨架或匯入開源（MIT / Apache-2.0 / CC0）單檔並同步登錄 `catalog.json` |
 | [games/management/commands/validate_games.py](games/management/commands/validate_games.py) | 批次檢查 `catalog.json`、五重檔案安全閘門、開源授權與 HTML5 遊戲合約（`--strict` / `--check-db`） |
-| [games/tests.py](games/tests.py) | `SiteTests`、`AnalyticsTests`、`AdminAgentAndShellTests`、`BatchBHardeningTests`、`GameCatalogAndContractTests`、`AdminAIRbacRouterAndProposalTests`、`FrontendRedesignAndLiveTrackerTests`（共 43 個測試） |
+| [config/settings_test.py](config/settings_test.py) | 測試專用 Django 設定（強制記憶體 SQLite、MD5 雜湊加速、關閉 Secure Cookie、`IGAMER_TESTING=1`） |
+| [tests/](tests/) | 分層自動化測試套件（`static_guards/` 9 項靜態守門、`backend/` 16 領域 251 項 pytest、`js/` 12 項 `node:test`+jsdom、`e2e/` 20 項 Playwright 與 12 款遊戲執行期檢查；詳見 [TESTING.md](TESTING.md)） |
+| [scripts/check.ps1](scripts/check.ps1) | 統一測試與品質檢查入口（`-Level quick \| full \| e2e`），內含四大安全模組覆蓋率 ≥ 90% 閘門 |
+| [TESTING.md](TESTING.md) | 專案測試分層架構、命名與 Marker 規範、資料庫與 Mock 防護政策、覆蓋率門檻與開發回歸守則 |
 | [games_assets/catalog.json](games_assets/catalog.json) | 唯讀 Git 版控遊戲目錄與安全白名單單一真相來源（含 `provenance` 授權溯源） |
 | [games_assets/GAME_CONTRACT.md](games_assets/GAME_CONTRACT.md) | 標準化 i-Gamer HTML5 小遊戲開發、AI 批次產出與開源改寫匯入規格書 |
 | [games_assets/THIRD_PARTY_NOTICES.md](games_assets/THIRD_PARTY_NOTICES.md) | 第三方開源改寫遊戲著作權與 SPDX 授權聲明清冊（由 CLI 自動維護） |
@@ -161,8 +163,8 @@ node --check static/dashboard.js
 
 ### B. 雙資料庫環境測試準則（本地 SQLite vs 正式 Neon PostgreSQL）
 * **本地 SQLite（開發、單元測試、UI 實測）**：
-  * 所有 `manage.py test` 一律使用 `$env:DATABASE_URL='sqlite:///:memory:'`。
-  * 瀏覽器實測時建立獨立臨時檔（如 `<artifact_dir>/scratch/verify_admin.sqlite3`），測試完成後停止伺服器並刪除該臨時檔。
+  * 所有 `pytest` / `scripts/check.ps1` 皆透過 [config/settings_test.py](config/settings_test.py) 與 `tests/conftest.py` 強制隔離於記憶體 SQLite 並封鎖非 localhost 對外連線；手動 `manage.py` 驗證指令一律使用 `$env:DATABASE_URL='sqlite:///:memory:'`。
+  * 既定 E2E 與 12 款遊戲執行期驗證優先執行 `.\scripts\check.ps1 -Level e2e`；探索性手動瀏覽器實測時再建立獨立臨時 SQLite 檔，完成後停止伺服器並刪除。
 * **Neon 雲端 PostgreSQL（部署後 Smoke Test）**：
   * 僅執行**非破壞性唯讀驗收**，確認：Render 部署狀態健康、靜態檔雜湊載入正常、`/admin/` 302 導向 `/admin/dashboard/`、亮／暗主題 Top Bar 對比、`Game`/`UIEvent`/`Feedback` 下拉篩選與 `新增 遊戲` 位置正常、受限帳號權限隔離、`UIEvent`/`Feedback` 禁增刪改、回饋快照與匯出 CSV 確實完成 PII 遮罩、前台 `12+`/`18+` 遊戲對訪客與未達齡會員仍回傳 `403`。
   * 如需在雲端建立 `self_test` 追蹤事件，務必清楚標記 `test_phase='self_test'`，避免混入正式 `peer_test` 分析。
@@ -173,7 +175,7 @@ node --check static/dashboard.js
 | :--- | :--- | :--- |
 | **`research`（唯讀審查）** | 程式碼審查、檢查 CSS `[hidden]` / z-index / 斷點、核對 `AGENTS.md` 安全不變量、評估重構風險 | **不啟動伺服器、不改檔案、不讀 `.env`**；依 Critical / Recommended / Optional 回報確切檔名與行號。 |
 | **`browser`（Chrome DevTools）** | 使用者已同意 Chrome 遠端偵錯視窗時的互動式視覺驗證 | 若回報連線逾時（等待 "Allow remote debugging?"），**不要重試**，立即改用 Playwright 驗證或請使用者允許。 |
-| **`playwright_verifier`（MCP 唯讀 QA）** | 本地隔離伺服器（`http://127.0.0.1:8099`）的客觀 DOM、計算樣式（`getComputedStyle`）、篩選、AI widget 與 Console 驗證 | 主代理先以隔離 SQLite 檔啟動 `--noreload` 伺服器（注意：修改 Python 檔後**必須重啟**）；子代理驗證完必須呼叫 `browser_close`；主代理收尾必須 `kill` 伺服器並刪除臨時 SQLite 檔。 |
+| **`playwright_verifier`（MCP 唯讀 QA）** | 探索性視覺微調、RWD 斷點檢視或尚未腳本化的新 UI 驗證（既定回歸請直接跑 `.\scripts\check.ps1 -Level e2e`） | 主代理先以隔離 SQLite 檔啟動 `--noreload` 伺服器（注意：修改 Python 檔後**必須重啟**）；子代理驗證完必須呼叫 `browser_close`；主代理收尾必須 `kill` 伺服器並刪除臨時 SQLite 檔；確認修好後應將關鍵斷言補入 `tests/e2e/`。 |
 
 ---
 

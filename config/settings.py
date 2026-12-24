@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
-RUNNING_TESTS = len(sys.argv) >= 2 and sys.argv[1] == 'test'
+RUNNING_TESTS = (len(sys.argv) >= 2 and sys.argv[1] == 'test') or os.environ.get('IGAMER_TESTING') == '1'
 DEBUG = os.environ.get('DEBUG', 'false').lower() == 'true'
 SECRET_KEY = os.environ.get('SECRET_KEY', 'local-demo-only-change-in-production')
 if not DEBUG and not RUNNING_TESTS and SECRET_KEY == 'local-demo-only-change-in-production':

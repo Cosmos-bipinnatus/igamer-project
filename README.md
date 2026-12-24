@@ -70,17 +70,20 @@ igamer-project/
 │   ├── admin.py                # 視覺強化版 Game(動態下拉)/Profile 管理與唯讀 UIEvent/Feedback/AdminActionProposal
 │   ├── templatetags/
 │   │   └── ig_admin_tags.py    # 中文下拉篩選 inline_filter_dropdowns 與安全 AI 設定旗標
-│   ├── tests.py                # 43 個自動化單元測試（核心功能、行為分析、安全強化、RBAC/Router/提案、遊戲合約與前台改版追蹤）
 │   └── management/commands/
 │       ├── seed_games.py       # 自 catalog.json 兩階段無衝突冪等同步遊戲資料
 │       ├── scaffold_game.py    # 一鍵產出合規 HTML5 遊戲骨架或匯入開源單檔
 │       └── validate_games.py   # 批次驗證 catalog.json、白名單安全、授權與遊戲合約
+├── tests/                      # 分層自動化測試（static_guards / backend 251 / js 12 / e2e 20，詳見 TESTING.md）
+├── scripts/
+│   └── check.ps1               # 統一品質檢查入口（-Level quick | full | e2e，含安全模組覆蓋率 >= 90%）
 ├── games_assets/               # 12 款可玩 HTML5 遊戲（3 原生 + 4 MIT 開源 + 5 AI 原創）+ catalog.json + GAME_CONTRACT.md + THIRD_PARTY_NOTICES.md
 ├── static/                     # main.js, tracker.js, feedback.js, admin_shell.*, dashboard.*, style.css
 ├── templates/                  # index.html 與 admin/ (base_site, login, change_list, change_form, dashboard, includes/ig_ai_widget)
 ├── build.sh                    # Render 建置腳本（install, collectstatic, migrate, seed_games）
 ├── ARCHITECTURE.md             # 完整系統架構、Workflows、Dataflow 與技術債分析
 ├── AGENTS.md                   # AI 開發代理工作指南與系統不變量
+├── TESTING.md                  # 測試體系分層架構、執行指令、資料庫防護與開發守則
 └── DEBUG_LOG.md                # 實測除錯紀錄與 UX 修正日誌
 ```
 
@@ -136,14 +139,20 @@ py -3.12 -m venv .venv
 * Django Admin：`http://127.0.0.1:8000/admin/`
 * 行為統計 Dashboard：`http://127.0.0.1:8000/admin/dashboard/`
 
-### 執行自動化測試與遊戲合約驗證
+### 執行自動化測試與品質檢查
 
-> ⚠️ **注意**：執行測試與驗證時請顯式指定記憶體 SQLite，避免誤動 `.env` 中的正式 Neon PostgreSQL。
+> ⚠️ **注意**：`pytest.ini` 與 `scripts/check.ps1` 皆強制鎖定記憶體 SQLite（`config.settings_test`）並封鎖對外網路，不會影響 `.env` 中的正式 Neon PostgreSQL。完整說明請參閱 [TESTING.md](TESTING.md)。
 
 ```powershell
-$env:DATABASE_URL='sqlite:///:memory:'
-.\.venv\Scripts\python.exe manage.py validate_games --strict
-.\.venv\Scripts\python.exe manage.py test
+# 安裝開發測試相依（僅需一次）
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m playwright install chromium
+npm install
+
+# 執行分層檢查
+.\scripts\check.ps1 -Level quick   # 快速回歸（ruff + node --check + 快速後端／靜態測試 + JS 單元）
+.\scripts\check.ps1 -Level full    # 完整檢查（含 validate_games --strict、覆蓋率報告與四大安全模組 >= 90%）
+.\scripts\check.ps1 -Level e2e     # Playwright 瀏覽器 E2E 與 12 款 HTML5 遊戲執行期檢查
 ```
 
 ### 標準化新增與匯入 HTML5 小遊戲（AI 產出 & 開源改寫）

@@ -1,0 +1,6 @@
+line-length = 120
+exclude = ["games/migrations", ".venv", "node_modules", "staticfiles"]
+
+[lint]
+select = ["E", "F"]
+ignore = ["E501"]

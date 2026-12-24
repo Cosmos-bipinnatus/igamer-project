@@ -168,6 +168,8 @@
     });
   }
 
+  window.IGSafeMarkdown = Object.freeze({ render: renderSafeMarkdown });
+
   // Unified Floating AI Assistant
   const fab = document.getElementById('igAiFab');
   const fabDot = document.getElementById('igAiFabDot');
