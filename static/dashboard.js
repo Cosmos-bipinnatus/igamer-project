@@ -55,7 +55,7 @@
         { label: '事件數', data: (data.daily && data.daily.values) || [], color: '#38bdf8', fill: true },
         { label: '工作階段數', data: (data.daily && data.daily.sessions) || [], color: '#818cf8', fill: false },
       ],
-      emptyText: '目前篩選條件下尚無事件紀錄，請至前台開啟「使用者測試與操作紀錄」並點擊「開始測試」。',
+      emptyText: '目前篩選條件下尚無事件紀錄，請至前台瀏覽或互動以累積統計資料。',
     },
     {
       hostId: 'chartFunnel',
@@ -102,7 +102,7 @@
         { label: '平均秒數', data: (data.duration && data.duration.values) || [], color: '#14b8a6' },
         { label: '中位數秒數', data: (data.duration && data.duration.medians) || [], color: '#38bdf8' },
       ],
-      emptyText: '尚無已結算的可見時間紀錄（須切換頁面、切分頁或按下「停止測試」才會結算送出）。',
+      emptyText: '尚無已結算的可見時間紀錄（須切換頁面、切分頁或關閉分頁才會結算送出）。',
     },
     {
       hostId: 'chartFeedback',

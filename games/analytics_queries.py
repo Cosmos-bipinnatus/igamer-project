@@ -11,7 +11,7 @@ from django.db.models import Count, Max
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 
-from .constants import ALLOWED_GAME_FILES, CONTROLS_LABELS, sanitize_gradient
+from .constants import ALLOWED_GAME_FILES, CONTROLS_LABELS, TEST_PHASES, sanitize_gradient
 from .models import Feedback, Game, UIEvent
 
 PAGES = {'home', 'detail', 'play'}
@@ -37,10 +37,11 @@ EVENT_LABELS = {
 }
 PHASE_LABELS = {
     'all': '全部階段',
+    'live': '一般使用',
     'peer_test': '同儕測試',
     'self_test': '功能驗證',
 }
-PHASES = {'all', 'peer_test', 'self_test'}
+PHASES = {'all', *TEST_PHASES}
 TIME_RANGES = {'all': None, 'today': 0, '7d': 6, '30d': 29}
 TIME_RANGE_LABELS = {
     'all': '全部時間',
@@ -149,7 +150,7 @@ def _filtered_querysets(phase='all', time_range='all'):
     if cutoff is not None:
         events = events.filter(occurred_at__gte=cutoff)
         feedback = feedback.filter(created_at__gte=cutoff)
-    if safe_phase in ('peer_test', 'self_test'):
+    if safe_phase in TEST_PHASES:
         events = events.filter(test_phase=safe_phase)
         feedback = feedback.filter(test_phase=safe_phase)
     return safe_phase, safe_range, events, feedback
@@ -703,7 +704,7 @@ def _compute_view_fact(
                         highlights.append('平均值明顯高於中位數（> 1.8 倍），代表少數測試者停留較久拉高平均，建議以中位數判讀。')
 
         if not rows:
-            highlights.append('目前篩選範圍內尚無足夠紀錄，建議切換至「全部時間／全部階段」，或至前台啟動測試追蹤蒐集資料。')
+            highlights.append('目前篩選範圍內尚無足夠紀錄，建議切換至「全部時間／全部階段」，或至前台操作瀏覽以累積行為資料。')
 
         return {
             'data': {

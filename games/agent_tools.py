@@ -80,9 +80,11 @@ def _detect_filters_from_query(query: str, default_phase='all', default_range='a
     q = (query or '').lower()
     phase = default_phase if default_phase in PHASES else 'all'
     time_range = default_range if default_range in TIME_RANGES else 'all'
-    if '同儕' in q or 'peer' in q:
+    if '一般使用' in q or '正式' in q or re.search(r'\blive\b', q):
+        phase = 'live'
+    elif '同儕' in q or re.search(r'\bpeer\b', q):
         phase = 'peer_test'
-    elif '功能驗證' in q or '自測' in q or 'self' in q:
+    elif '功能驗證' in q or '自測' in q or re.search(r'\bself\b', q):
         phase = 'self_test'
     if '今天' in q or '今日' in q or 'today' in q:
         time_range = 'today'
@@ -636,7 +638,7 @@ def get_tools_for_context(ctx: AgentContext) -> dict[str, AgentTool]:
             'type': 'OBJECT',
             'properties': {
                 'query': {'type': 'STRING', 'description': '管理員想前往的功能或查詢意圖'},
-                'phase': {'type': 'STRING', 'enum': ['all', 'peer_test', 'self_test']},
+                'phase': {'type': 'STRING', 'enum': ['all', 'live', 'peer_test', 'self_test']},
                 'time_range': {'type': 'STRING', 'enum': ['all', 'today', '7d', '30d']},
             },
             'required': ['query'],

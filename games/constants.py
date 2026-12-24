@@ -18,7 +18,7 @@ CONTROLS_LABELS = {
 }
 CONTROLS_CHOICES = list(CONTROLS_LABELS.items())
 
-TEST_PHASES = ('peer_test', 'self_test')
+TEST_PHASES = ('live', 'peer_test', 'self_test')
 
 GRADIENT_RE = re.compile(r'^(?:linear|radial)-gradient\(\s*[A-Za-z0-9#%,.\s\-]+\s*\)\Z')
 

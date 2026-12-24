@@ -3,7 +3,7 @@
 
 {% block responsive %}
   {{ block.super }}
-  <link rel="stylesheet" href="{% static 'dashboard.css' %}?v=20261229">
+  <link rel="stylesheet" href="{% static 'dashboard.css' %}?v=20261230">
 {% endblock %}
 
 {% block nav-breadcrumbs %}{% endblock %}
@@ -31,6 +31,7 @@
         <div class="ig-pill-group" role="group" aria-label="測試階段篩選">
           <span class="ig-filter-label">階段</span>
           <a href="?phase=all&range={{ time_range }}&view={{ initial_view }}" class="ig-filter-pill{% if phase == 'all' %} active{% endif %}" data-filter-phase="all">全部</a>
+          <a href="?phase=live&range={{ time_range }}&view={{ initial_view }}" class="ig-filter-pill{% if phase == 'live' %} active{% endif %}" data-filter-phase="live">一般使用</a>
           <a href="?phase=peer_test&range={{ time_range }}&view={{ initial_view }}" class="ig-filter-pill{% if phase == 'peer_test' %} active{% endif %}" data-filter-phase="peer_test">同儕測試</a>
           <a href="?phase=self_test&range={{ time_range }}&view={{ initial_view }}" class="ig-filter-pill{% if phase == 'self_test' %} active{% endif %}" data-filter-phase="self_test">功能驗證</a>
         </div>
@@ -347,5 +348,5 @@
   window.IG_EXPORT_FEEDBACK_CSV_URL = "{% url 'analytics_export_feedback_csv' %}";
 </script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous" onerror="window.__igChartLoadFailed=true"></script>
-<script src="{% static 'dashboard.js' %}?v=20261229"></script>
+<script src="{% static 'dashboard.js' %}?v=20261230"></script>
 {% endblock %}

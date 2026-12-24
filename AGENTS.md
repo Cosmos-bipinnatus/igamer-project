@@ -8,7 +8,7 @@
 
 * **單體 Django 5.2 + Single-Template Shell（前台）**：
   * 前台三個公開頁面路由（`/`、`/games/<pk>/`、`/games/<pk>/play/`）皆透過 [games/views.py](games/views.py) 的 `shell()` 渲染同一份模板 [templates/index.html](templates/index.html)。
-  * 後端將 `Game` 清單（`games-data`）與目前登入者（`viewer-data`）透過 `json_script` 嵌入 HTML，並設定 `window.IGAMER_PAGE`（`'home' | 'detail' | 'play'`）與 `window.IGAMER_GAME_ID`，再由前端 Vanilla JS 接手渲染與狀態管理。
+  * 後端將 `Game` 清單（`games-data`）與目前登入者（`viewer-data`，含 `is_staff`）透過 `json_script` 嵌入 HTML，並設定 `window.IGAMER_PAGE`（`'home' | 'detail' | 'play'`）、`window.IGAMER_GAME_ID` 與 `window.IGAMER_TRACK_PHASE`（一般訪客／會員為 `'live'`，員工為 `'self_test'`），再由前端 Vanilla JS 接手渲染與狀態管理。
 * **無前端打包器（Zero-Build Vanilla JS）**：
   * [templates/index.html](templates/index.html) 底部腳本載入順序**不可調換**：`tracker.js` → `main.js` → `feedback.js`。
   * 跨檔全域依賴：`feedback.js` 直接呼叫 `main.js` 定義的 `postJson()` 以及 `tracker.js` 暴露的 `window.UITracker`；`tracker.js` 的事件監聽會讀取 `main.js` 的全域變數 `filteredGames`。
@@ -33,7 +33,7 @@
 $env:DATABASE_URL='sqlite:///:memory:'
 .\.venv\Scripts\python.exe manage.py check
 
-# 執行完整後端單元測試（41 個測試；務必指定記憶體 SQLite）
+# 執行完整後端單元測試（43 個測試；務必指定記憶體 SQLite）
 $env:DATABASE_URL='sqlite:///:memory:'
 .\.venv\Scripts\python.exe manage.py test
 
@@ -82,14 +82,14 @@ node --check static/dashboard.js
 | [games/management/commands/seed_games.py](games/management/commands/seed_games.py) | 讀取 `catalog.json` 執行兩階段無衝突冪等同步（不覆蓋後台編輯、自動相容既有 `legacy_pk` 與 Neon 資料庫） |
 | [games/management/commands/scaffold_game.py](games/management/commands/scaffold_game.py) | 一鍵建立合規暗色 HTML5 遊戲骨架或匯入開源（MIT / Apache-2.0 / CC0）單檔並同步登錄 `catalog.json` |
 | [games/management/commands/validate_games.py](games/management/commands/validate_games.py) | 批次檢查 `catalog.json`、五重檔案安全閘門、開源授權與 HTML5 遊戲合約（`--strict` / `--check-db`） |
-| [games/tests.py](games/tests.py) | `SiteTests`、`AnalyticsTests`、`AdminAgentAndShellTests`、`BatchBHardeningTests`、`GameCatalogAndContractTests`、`AdminAIRbacRouterAndProposalTests`（共 41 個測試） |
+| [games/tests.py](games/tests.py) | `SiteTests`、`AnalyticsTests`、`AdminAgentAndShellTests`、`BatchBHardeningTests`、`GameCatalogAndContractTests`、`AdminAIRbacRouterAndProposalTests`、`FrontendRedesignAndLiveTrackerTests`（共 43 個測試） |
 | [games_assets/catalog.json](games_assets/catalog.json) | 唯讀 Git 版控遊戲目錄與安全白名單單一真相來源（含 `provenance` 授權溯源） |
 | [games_assets/GAME_CONTRACT.md](games_assets/GAME_CONTRACT.md) | 標準化 i-Gamer HTML5 小遊戲開發、AI 批次產出與開源改寫匯入規格書 |
 | [games_assets/THIRD_PARTY_NOTICES.md](games_assets/THIRD_PARTY_NOTICES.md) | 第三方開源改寫遊戲著作權與 SPDX 授權聲明清冊（由 CLI 自動維護） |
-| [templates/index.html](templates/index.html) | 前台共用頁面殼層與 `#authDialog`、`#ratingDialog` |
-| [static/main.js](static/main.js) | 搜尋/篩選/排序、詳情鍵盤指南、分級彈窗分流、劇院播放器、認證與 `postJson` |
-| [static/tracker.js](static/tracker.js) | `window.UITracker`、opt-in `sessionStorage` 佇列、可見計時與重試邏輯 |
-| [static/feedback.js](static/feedback.js) | `#siteFeedbackForm` 驗證與送出至 `/api/feedback/` |
+| [templates/index.html](templates/index.html) | 前台共用頁面殼層（去作業化暗色介面、RWD 橫向分類、頁尾回饋區與隱私說明、`#authDialog`、`#ratingDialog`） |
+| [static/main.js](static/main.js) | 搜尋/聯想鍵盤無障礙/篩選/排序、詳情鍵盤指南、分級彈窗分流、劇院播放器、認證（登入/登出連動 `UITracker` 階段）與 `postJson` |
+| [static/tracker.js](static/tracker.js) | `window.UITracker`、預設背景啟用（`igamer-tracker-v3` 輕量佇列、員工自動 `self_test`、400/403/409/413 防阻塞）、可見計時與重試邏輯 |
+| [static/feedback.js](static/feedback.js) | `#siteFeedbackForm` 驗證、即時字數統計、評價膠囊高亮與送出至 `/api/feedback/`（自動帶入 `test_phase`） |
 | [templates/admin/base_site.html](templates/admin/base_site.html) | 統一後台殼層（5 分頁 Top Bar、亮暗切換、掛載 AI widget；嚴格隔離登入頁與彈窗） |
 | [templates/admin/includes/ig_ai_widget.html](templates/admin/includes/ig_ai_widget.html) | `#igAiFab`、`#igAiWidget`、共用遮罩 `#igAiModalBackdrop` 與歷史／設定懸浮彈窗 |
 | [templates/admin/change_list.html](templates/admin/change_list.html) | 統一 `.ig-module-header`、`Profile`/`User` Sub-tabs、標頭新增鈕、單列下拉篩選（Game/UIEvent/Feedback） |
@@ -130,10 +130,10 @@ node --check static/dashboard.js
 2. **遊戲資源檔名白名單與沙盒隔離**：
    * `ALLOWED_GAME_FILES` 必須由唯讀版控的 [games_assets/catalog.json](games_assets/catalog.json) 經 [games/catalog.py](games/catalog.py) 五重安全驗證建立（嚴禁由資料庫 `game.game_file` 或外部上傳動態放行）。
    * 前台 `<iframe id="gameIframe">` 必須維持 `sandbox="allow-scripts"`（禁止加入 `allow-same-origin`），搭配 `views.game_frame()` 的 `@xframe_options_sameorigin` 與 `_GAME_FRAME_CSP`。
-3. **遙測隱私與雙重欄位白名單**：
-   * `UITracker` 必須保持 **Opt-in**（預設停止），不可在未按下「開始測試」時主動送出遙測。
+3. **遙測預設啟用、員工自動分流與雙重欄位白名單**：
+   * `UITracker` 預設於背景自動啟用並寫入 `UIEvent`（一般訪客／會員自動標記 `test_phase='live'`，登入員工帳號自動標記 `test_phase='self_test'`，登入切換階段時呼叫 `switchPhase()` 結算並輪換 `session_id`）；前台畫面不露出手動測試控制面板，頁尾提供匿名統計隱私聲明，僅保留 Console 除錯 API（`stop()` / `start()` / `setPhase()` / `switchPhase()`）。
    * 嚴禁記錄帳號、密碼、Email 或完整搜尋文字（搜尋僅記錄 `keyword_length` 與 `result_count`）。
-   * 若新增追蹤欄位、頁面或事件類型，必須**同步更新** [static/tracker.js](static/tracker.js) 的 `allowed` 陣列與 [games/analytics.py](games/analytics.py) / [games/analytics_queries.py](games/analytics_queries.py) 的白名單與淨化邏輯。
+   * 若新增追蹤欄位、頁面或事件類型，必須**同步更新** [static/tracker.js](static/tracker.js) 的 `ALLOWED_FIELDS` 陣列與 [games/analytics.py](games/analytics.py) / [games/analytics_queries.py](games/analytics_queries.py) 的白名單與淨化邏輯。
 4. **事件冪等去重與稽核不可篡改**：
    * `receive_event()` 依 `event_id` 實作冪等：`event_id` 與所有欄位相同時回傳 `200 {duplicate: true}`；同 `event_id` 但內容相異時必須回傳 `409`。
    * [games/admin.py](games/admin.py) 中的 `UIEventAdmin` 與 `FeedbackAdmin` 必須維持繼承 `ReadOnlyAdmin`（禁止 add/change/delete）。
@@ -157,7 +157,7 @@ node --check static/dashboard.js
 為加速本機介面檢視與自動化驗收，建議在本地 `db.sqlite3`（已列於 `.gitignore`，**勿提交**）固定維護以下測資：
 * **帳號矩陣**：1 組 superuser（完整 5 分頁）、1 組僅有 `games.view_game` 的受限 staff（驗證細粒度權限隱藏）、1 組已滿 18 歲會員與 1 組未滿 12 歲會員（驗證三層年齡分級 `200` / `403`）。
 * **遊戲資料**：執行 `manage.py seed_games`（14 款：12 款可玩白名單［3 原生 + 4 MIT 開源改寫 + 5 AI 原創］+ 2 款僅預覽）。
-* **行為事件與回饋樣本**：各建立至少 2 筆 `UIEvent`（涵蓋 `peer_test` 與 `self_test`、`page_view` 與 `button_click`/`form_invalid`）及 2 筆 `Feedback`（`like` 與 `dislike`，可含模擬個資字串如 `test@example.com` 以驗證遮罩）。
+* **行為事件與回饋樣本**：涵蓋 `live`（一般使用）、`peer_test`（同儕測試）與 `self_test`（功能驗證／員工自測）之 `UIEvent` 與 `Feedback`（含 `like`/`dislike` 與模擬個資字串以驗證後台遮罩）。
 
 ### B. 雙資料庫環境測試準則（本地 SQLite vs 正式 Neon PostgreSQL）
 * **本地 SQLite（開發、單元測試、UI 實測）**：
@@ -186,6 +186,6 @@ node --check static/dashboard.js
 4. 若導入新的 `controls_type`，同步擴充 [static/main.js](static/main.js) 的 `renderVisualControls()` 分支；若新增遊戲分類，亦需同步更新 [templates/index.html](templates/index.html) 側邊欄與 [games/constants.py](games/constants.py) 的 `GAME_CATEGORIES`。
 
 ### 已知待辦與修改邊界提醒
-* [DEBUG_LOG.md](DEBUG_LOG.md) 中記錄了尚待後續處理的前台 UX 項目：**Step 1（手機版 RWD 側邊欄收合）**、**Step 7（`2048.html` 深色化、高度與計分調整）**、**Step 9（會員資訊頁）**。進行局部修復時請勿擅自涵蓋無關範圍。
+* [DEBUG_LOG.md](DEBUG_LOG.md) 中記錄的 **Step 1（手機版 RWD 側邊欄橫向收合）** 已於前台改版中完成；尚待後續處理的項目為 **Step 7（`2048.html` 深色化、高度與計分調整）** 與 **Step 9（會員資訊頁）**。進行局部修復時請勿擅自涵蓋無關範圍。
 * 修改 [static/main.js](static/main.js) 渲染資料庫文字至 `innerHTML` 時，建議比照 `summary` 與 `username` 使用 `escapeHtml()` 跳脫。
 * `views.api_games()` 已同時支援 `sort=age` 與 `sort=rating`；若未來將列表切換為動態呼叫 `/api/games/`，可進一步評估後端分頁。

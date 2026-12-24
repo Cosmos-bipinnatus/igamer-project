@@ -255,6 +255,8 @@ class UIEventAdmin(ReadOnlyAdmin):
 
     @admin.display(description='測試階段', ordering='test_phase')
     def phase_badge(self, obj):
+        if obj.test_phase == 'live':
+            return format_html('<span class="ig-badge ig-badge--{}">{}</span>', 'green', PHASE_LABELS['live'])
         if obj.test_phase == 'peer_test':
             return format_html('<span class="ig-badge ig-badge--{}">{}</span>', 'sky', PHASE_LABELS['peer_test'])
         if obj.test_phase == 'self_test':
@@ -288,6 +290,8 @@ class FeedbackAdmin(ReadOnlyAdmin):
 
     @admin.display(description='測試階段', ordering='test_phase')
     def phase_badge(self, obj):
+        if obj.test_phase == 'live':
+            return format_html('<span class="ig-badge ig-badge--{}">{}</span>', 'green', PHASE_LABELS['live'])
         if obj.test_phase == 'peer_test':
             return format_html('<span class="ig-badge ig-badge--{}">{}</span>', 'sky', PHASE_LABELS['peer_test'])
         if obj.test_phase == 'self_test':

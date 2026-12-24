@@ -37,7 +37,7 @@ from .views import get_client_ip, is_rate_limited, parse_json_or_error
 _ALLOWED_EVENT_PHASES = {'', *TEST_PHASES}
 _ALLOWED_CATEGORIES = {'全部', *GAME_CATEGORIES}
 _ALLOWED_ENUM_DATA = {
-    'reason': {'hidden', 'pagehide', 'stop', 'export'},
+    'reason': {'hidden', 'pagehide', 'stop', 'export', 'phase_change', 'auth_change'},
     'field': {'auth', 'feedback'},
     'mode': {'login', 'register'},
     'rating': {'like', 'dislike'},

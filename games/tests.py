@@ -2015,6 +2015,162 @@ class AdminAIRbacRouterAndProposalTests(TestCase):
         self.assertIsNone(_parse_offline_proposal_command(form_ctx, '這款遊戲分級 12+ 合理嗎？'))
 
 
+class FrontendRedesignAndLiveTrackerTests(TestCase):
+    def setUp(self):
+        self.game = Game.objects.create(
+            title='測試方塊',
+            en_title='Test Block',
+            category='休閒趣味',
+            rating_level=0,
+            rating_label='0+ 普通級',
+            score=4.5,
+            players='單人',
+            description='desc',
+            game_file='',
+        )
+        self.member = User.objects.create_user('live_member', email='live@example.com', password='MemberPass!2026')
+        Profile.objects.create(user=self.member, birthdate=date(2000, 1, 1))
+        self.staff = User.objects.create_superuser('live_staff', email='staff@example.com', password='StaffPass!2026')
+
+    def test_frontend_removes_homework_ui_and_injects_phase(self):
+        resp_guest = self.client.get('/')
+        self.assertEqual(resp_guest.status_code, 200)
+        for removed in ('trackingPanel', 'trackStart', 'UI Redesign', '僅作示範'):
+            self.assertNotContains(resp_guest, removed)
+        self.assertContains(resp_guest, 'IGAMER_TRACK_PHASE = "live"')
+        self.assertContains(resp_guest, 'siteFeedbackForm')
+        self.assertContains(resp_guest, '匿名統計頁面瀏覽與互動操作')
+
+        self.client.force_login(self.member)
+        resp_member = self.client.get('/')
+        self.assertContains(resp_member, 'IGAMER_TRACK_PHASE = "live"')
+        viewer_payload = resp_member.context['viewer_data']
+        self.assertFalse(viewer_payload['is_staff'])
+
+        self.client.force_login(self.staff)
+        resp_staff = self.client.get('/')
+        self.assertContains(resp_staff, 'IGAMER_TRACK_PHASE = "self_test"')
+        self.assertTrue(resp_staff.context['viewer_data']['is_staff'])
+
+    def test_live_phase_api_dashboard_admin_and_agent_filters(self):
+        from games.agent_tools import _detect_filters_from_query, score_navigation_matches
+
+        now_iso = timezone.now().isoformat()
+        ev_live = self.client.post(
+            '/api/events/',
+            {
+                'event_id': 'live-evt-1',
+                'session_id': 'live-sess-1',
+                'seq': 1,
+                'event_type': 'page_view',
+                'page_id': 'home',
+                'occurred_at': now_iso,
+                'ui_version': 'v3',
+                'test_phase': 'live',
+                'data': {},
+            },
+            content_type='application/json',
+        )
+        self.assertEqual(ev_live.status_code, 200)
+
+        ev_peer = self.client.post(
+            '/api/events/',
+            {
+                'event_id': 'peer-evt-1',
+                'session_id': 'peer-sess-1',
+                'seq': 1,
+                'event_type': 'page_view',
+                'page_id': 'home',
+                'occurred_at': now_iso,
+                'ui_version': 'v2',
+                'test_phase': 'peer_test',
+                'data': {},
+            },
+            content_type='application/json',
+        )
+        self.assertEqual(ev_peer.status_code, 200)
+
+        ev_bad = self.client.post(
+            '/api/events/',
+            {
+                'event_id': 'bad-evt-1',
+                'session_id': 'bad-sess-1',
+                'seq': 1,
+                'event_type': 'page_view',
+                'page_id': 'home',
+                'occurred_at': now_iso,
+                'ui_version': 'v3',
+                'test_phase': 'invalid_phase',
+                'data': {},
+            },
+            content_type='application/json',
+        )
+        self.assertEqual(ev_bad.status_code, 400)
+
+        fb_live = self.client.post(
+            '/api/feedback/',
+            {'page_id': 'home', 'rating': 'like', 'comment': '新版很順暢', 'test_phase': 'live'},
+            content_type='application/json',
+        )
+        self.assertEqual(fb_live.status_code, 200)
+        self.client.post(
+            '/api/feedback/',
+            {'page_id': 'home', 'rating': 'dislike', 'comment': '舊版測試', 'test_phase': 'peer_test'},
+            content_type='application/json',
+        )
+
+        self.client.force_login(self.staff)
+        dash = self.client.get('/admin/dashboard/?phase=live')
+        self.assertEqual(dash.status_code, 200)
+        self.assertContains(dash, 'data-filter-phase="live"')
+        self.assertContains(dash, '一般使用')
+        self.assertEqual(dash.context['total'], 1)
+        self.assertEqual(dash.context['likes'], 1)
+        self.assertEqual(dash.context['dislikes'], 0)
+
+        ev_admin = self.client.get('/admin/games/uievent/?test_phase=live')
+        self.assertEqual(ev_admin.status_code, 200)
+        self.assertContains(ev_admin, 'ig-badge--green')
+        self.assertContains(ev_admin, '一般使用')
+
+        fb_admin = self.client.get('/admin/games/feedback/?test_phase=live')
+        self.assertEqual(fb_admin.status_code, 200)
+        self.assertContains(fb_admin, 'ig-badge--green')
+        self.assertContains(fb_admin, '一般使用')
+
+        phase_zh, _ = _detect_filters_from_query('查看一般使用回饋')
+        self.assertEqual(phase_zh, 'live')
+        phase_en, _ = _detect_filters_from_query('show live feedback')
+        self.assertEqual(phase_en, 'live')
+        phase_fp1, _ = _detect_filters_from_query('deliver feedback myself')
+        self.assertEqual(phase_fp1, 'all')
+        _, routes, detected_phase, _ = score_navigation_matches(self.staff, '查看一般使用回饋')
+        self.assertEqual(detected_phase, 'live')
+        self.assertTrue(any('phase=live' in r['url'] for r in routes))
+
+        # CSV export for live phase shows '一般使用'
+        csv_resp = self.client.get('/admin/dashboard/export/feedback/?phase=live&range=all')
+        self.assertEqual(csv_resp.status_code, 200)
+        csv_text = csv_resp.content.decode('utf-8-sig')
+        self.assertIn('一般使用', csv_text)
+        self.assertIn('新版很順暢', csv_text)
+        self.assertNotIn('舊版測試', csv_text)
+
+        # Detail & play pages inject appropriate track_phase and api_login returns is_staff
+        self.client.force_login(self.staff)
+        self.assertContains(self.client.get(f'/games/{self.game.pk}/'), 'IGAMER_TRACK_PHASE = "self_test"')
+        self.assertContains(self.client.get(f'/games/{self.game.pk}/play/'), 'IGAMER_TRACK_PHASE = "self_test"')
+        self.client.logout()
+        login_resp = self.client.post(
+            '/api/auth/login/',
+            {'username': 'live_staff', 'password': 'StaffPass!2026'},
+            content_type='application/json',
+        )
+        self.assertEqual(login_resp.status_code, 200)
+        self.assertTrue(login_resp.json()['user']['is_staff'])
+
+
+
 
 
 

@@ -1,6 +1,6 @@
 # 遊戲天堂 i-Gamer（Django 全端遊戲平台與行為分析系統）
 
-本專案為「遊戲天堂 i-Gamer」的 Django 5.2 全端重構與使用者行為分析系統（結合 Material Design 3 風格介面設計、真實會員與分級權限防護、HTML5 遊戲沙盒、Opt-in 行為事件追蹤與管理後台統計 Dashboard）。
+本專案為「遊戲天堂 i-Gamer」的 Django 5.2 全端重構與使用者行為分析系統（暗色遊戲平台響應式介面、真實會員與分級權限防護、HTML5 遊戲沙盒、預設背景行為事件追蹤與管理後台統計 Dashboard）。
 
 ---
 
@@ -18,15 +18,15 @@
   2. **API 預檢**：跳轉前先驗證 `GET /api/games/<pk>/access/`。
   3. **伺服器硬攔截、五重白名單與沙盒隔離**：`/games/<pk>/play/` 與 `/games/<pk>/frame/` 再次檢核權限，`ALLOWED_GAME_FILES` 由版控 [games_assets/catalog.json](games_assets/catalog.json) 經 [games/catalog.py](games/catalog.py) 五重安全驗證建立，並搭配 `@xframe_options_sameorigin`、`_GAME_FRAME_CSP` 與 `<iframe sandbox="allow-scripts">` 徹底隔離遊戲執行環境。
 
-### 3. Opt-in 行為追蹤與意見回饋（Week 10–11）
-* **使用者測試追蹤器（`UITracker`）**：預設關閉，使用者於頁首「使用者測試與操作紀錄」選擇測試階段（`peer_test` 同儕測試／`self_test` 功能驗證）並按「開始測試」後才啟用；狀態保存於該分頁 `sessionStorage`，支援離線重試、本機檢視與 `igamer-events.json` 匯出。
+### 3. 背景行為追蹤與意見回饋
+* **預設背景追蹤器（`UITracker`）**：進站即自動啟用並寫入資料庫 `UIEvent`，一般訪客與會員自動歸類為 `live`（一般使用），登入員工（`is_staff`）自動標記為 `self_test`（功能驗證），避免自測數據污染一般流量；前台已移除作業用測試面板，僅於頁尾顯示低調的匿名統計隱私聲明（並保留 Console 除錯 API）。狀態以輕量 `pending` 佇列保存於分頁 `sessionStorage`（`igamer-tracker-v3`，上限 200 筆）並支援離線重試與防阻塞丟棄。
 * **隱私零落盤設計**：不記錄帳號、密碼、Email 或完整搜尋關鍵字（搜尋僅記錄 `keyword_length` 與 `result_count`，並設 500ms 防抖）；可見停留時間 `page_duration` 會排除切換分頁或最小化的背景時段。
-* **網站使用回饋**：任何頁面底部皆可提交「按讚／倒讚」與 1–2000 字具體意見至 `POST /api/feedback/`。
+* **網站使用回饋**：任何頁面頁尾皆可透過精緻回饋卡提交「體驗不錯／需要改善」與 1–2000 字具體意見（附即時字數統計）至 `POST /api/feedback/`，並自動帶入當前追蹤階段。
 
 ### 4. 統一管理後台、全寬統計工作台與浮動 AI 助手
 * **統一 Top Bar 殼層與最小權限 RBAC（無 Left Bar）**：覆寫 [templates/admin/base_site.html](templates/admin/base_site.html)，`/admin/` 依嚴格最小權限 `resolve_staff_landing_url` `302` 導向已授權首頁（具 `games.view_analytics` / `view_uievent` / `view_feedback` 者導向 `/admin/dashboard/`；純遊戲管理員導向 `/admin/games/game/` 且存取 `/admin/dashboard/` 回傳 `403`；零權限 staff 回傳 `403`；未登入導向 `/admin/login/`）。頂部導覽列提供 **5 個依員工權限動態顯示的一級分頁**（`📊 營運分析`、`🕹️ 遊戲管理`、`👥 會員與帳號`、`🧾 行為事件`、`📝 文字回饋`），支援深色／淺色／自動主題（`--ig-topbar-*`）與另開新分頁的「前台 ↗」連結。
 * **一致化 ModelAdmin 與單列下拉篩選**：`Game`（表單內建動態白名單 `game_file` 下拉選單）、`AdminActionProposal`、`Profile`、`User`、`UIEvent`、`Feedback` 共用統一 `.ig-module-header`、`遊戲管理`（`遊戲目錄清單` ↔ `AI 變更稽核紀錄`）與 `Profile`/`User` 二級 Sub-tabs，以及 `新增` 標頭膠囊鈕（修正 Django 負邊距跑版）；`Game`、`AdminActionProposal`、`UIEvent`、`Feedback` 將右側 `#changelist-filter` 攤平至搜尋欄右側中文下拉選單，並維持與工作台快照的雙向快捷連結。
-* **100% 全寬數據工作台（`/admin/dashboard/`）**：依細粒度權限（`can_view_event_analytics` 與 `view_feedback`／`view_uievent` 分離）動態渲染與遮蔽未授權指標，提供免 SQL 時間（全部／今天／近 7 天／近 30 天）與測試階段篩選、6 張 KPI 指標卡、6 張預設圖表（每日事件與工作階段趨勢、**核心任務轉換漏斗**、事件類型排行、頁面熱度、停留時間含中位數、回饋統計）＋ 3 組脫敏脈絡快照（遊戲健康度含狀態／分類篩選與固定表頭排序、去識別化事件樣本、文字回饋審閱），以及一鍵複製摘要 JSON／下載 UTF-8 BOM CSV；若 Chart.js CDN 失效則自動展開全部 `table.chart-table`。
+* **100% 全寬數據工作台（`/admin/dashboard/`）**：依細粒度權限（`can_view_event_analytics` 與 `view_feedback`／`view_uievent` 分離）動態渲染與遮蔽未授權指標，提供免 SQL 時間（全部／今天／近 7 天／近 30 天）與階段篩選（全部／一般使用／同儕測試／功能驗證）、6 張 KPI 指標卡、6 張預設圖表（每日事件與工作階段趨勢、**核心任務轉換漏斗**、事件類型排行、頁面熱度、停留時間含中位數、回饋統計）＋ 3 組脫敏脈絡快照（遊戲健康度含狀態／分類篩選與固定表頭排序、去識別化事件樣本、文字回饋審閱），以及一鍵複製摘要 JSON／下載 UTF-8 BOM CSV；若 Chart.js CDN 失效則自動展開全部 `table.chart-table`。
 * **右下角浮動／分割 AI 助手（`#igAiFab` + `#igAiWidget`）**：
   * **兩種版面模式**：平時收合為右下角浮動視窗（`410×600px`），桌機 `>= 1121px` 點擊 `⤢` 切換為「左主畫面｜右 `440px` AI 對話」分割檢視；支援 **`Ctrl+K`** 開啟聚焦與 **`Esc`** 兩段式關閉。
   * **單一統一入口雙速混合 Router（`POST /admin/api/agent/chat/`）**：整合 Fast-Path 站內導覽（`/go` 與純導覽詞）、Dashboard 純聚合圖表與單一遊戲編輯頁單輪 Context Prefetch、SSE 串流＋骨架屏＋證據卡，以及 Per-User 1／Global 4 併發保護（`StreamConcurrencyLimiter(4, 1)`）；在遊戲清單／編輯頁開放零個資沙盒合約診斷（`inspect_game_health`），並以 Taint Isolation 與單次隨機 Nonce Spotlighting 隔離不可信文字回饋。
@@ -70,7 +70,7 @@ igamer-project/
 │   ├── admin.py                # 視覺強化版 Game(動態下拉)/Profile 管理與唯讀 UIEvent/Feedback/AdminActionProposal
 │   ├── templatetags/
 │   │   └── ig_admin_tags.py    # 中文下拉篩選 inline_filter_dropdowns 與安全 AI 設定旗標
-│   ├── tests.py                # 41 個自動化單元測試（核心功能、行為分析、安全強化、RBAC/Router/提案與遊戲合約）
+│   ├── tests.py                # 43 個自動化單元測試（核心功能、行為分析、安全強化、RBAC/Router/提案、遊戲合約與前台改版追蹤）
 │   └── management/commands/
 │       ├── seed_games.py       # 自 catalog.json 兩階段無衝突冪等同步遊戲資料
 │       ├── scaffold_game.py    # 一鍵產出合規 HTML5 遊戲骨架或匯入開源單檔
@@ -191,7 +191,7 @@ $env:DATABASE_URL='sqlite:///:memory:'
 
 ## 行為追蹤與統計口徑說明
 
-* **測試階段區分**：日常開發與功能驗證請選擇 `self_test`（建議於本機 SQLite 執行）；正式線上同儕互訪請選擇 `peer_test`，避免自測數據混入正式同儕分析。
+* **階段區分（`live` / `peer_test` / `self_test`）**：一般訪客與會員操作預設自動標記為 `live`（一般使用）；員工帳號登入前台操作自動標記為 `self_test`（功能驗證）；既有歷史同儕測試資料保留於 `peer_test`（同儕測試），可於後台分析工作台與唯讀清單中各自獨立篩選檢視。
 * **事件計數與工作階段**：儀表板的「總事件數」與「工作階段數（`session_id`）」不等同於不重複真人使用者數；重新開啟分頁或重新啟動測試會產生新的 `session_id`。
 * **可見時間口徑**：`page_duration` 記錄的是每個可見區段（`visible_ms`）的平均秒數，不等於完整造訪時長或滿意度，應搭配按讚／倒讚回饋與文字意見判讀。
 * **回饋篩選限制**：`Feedback` 資料表已支援 `test_phase` 與 `game_id` 欄位；Dashboard 切換測試階段時會同步套用至行為事件與已標記階段之回饋（早期未標記階段之舊回饋僅於「全部階段」顯示）。

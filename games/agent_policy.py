@@ -8,6 +8,7 @@ from django.contrib.auth.models import Permission
 from django.urls import reverse
 
 from .analytics_queries import PHASES, TIME_RANGES
+from .constants import TEST_PHASES
 from .models import Game
 
 MAX_SAFE_INT_ID = 2_147_483_647
@@ -200,7 +201,7 @@ def build_dashboard_url(view_id='daily', phase='all', time_range='all') -> str:
     params = {}
     if view_id and view_id in VIEW_CATALOG:
         params['view'] = view_id
-    if phase in ('peer_test', 'self_test'):
+    if phase in TEST_PHASES:
         params['phase'] = phase
     if time_range in TIME_RANGES and time_range != 'all':
         params['range'] = time_range

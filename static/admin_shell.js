@@ -914,7 +914,8 @@
     const chips = [];
 
     if (pageCtx.page_scope === 'dashboard') {
-      const phaseName = pageCtx.phase === 'peer_test' ? '同儕測試' : pageCtx.phase === 'self_test' ? '功能驗證' : '全部階段';
+      const PHASE_NAMES = { live: '一般使用', peer_test: '同儕測試', self_test: '功能驗證' };
+      const phaseName = PHASE_NAMES[pageCtx.phase] || '全部階段';
       contextBadge.textContent = `📊 ${pageCtx.viewLabel}｜${phaseName}`;
       navOnlyNote.hidden = true;
       input.placeholder = '輸入分析問題或「前往遊戲管理」…（Ctrl+K）';

@@ -29,7 +29,7 @@ flowchart TB
         Iframe["遊戲沙盒 iframe (sandbox=allow-scripts)<br/>2048 / ice_and_fire / rolling_ball 等"]
         Tracker["行為追蹤模組<br/>static/tracker.js (UITracker)"]
         FeedbackJS["回饋模組<br/>static/feedback.js"]
-        SS[("sessionStorage<br/>igamer-tracker-v2")]
+        SS[("sessionStorage<br/>igamer-tracker-v3")]
         LS[("safeStorage<br/>try/catch 記憶體降級")]
         AdminUI["2合1 後台工作台<br/>base_site + dashboard.html + admin_shell.js + dashboard.js"]
     end
@@ -94,12 +94,12 @@ flowchart TB
   * [games/admin.py](games/admin.py)：`Game`（`GameAdminForm` 動態白名單 `game_file` 下拉選單）與 `Profile` 開放完整後台管理；`UIEvent`、`Feedback` 與 `AdminActionProposal` 繼承 `ReadOnlyAdmin`，全面停用新增、修改、刪除權限以確保稽核數據不被篡改。
   * [games/management/commands/seed_games.py](games/management/commands/seed_games.py)：讀取 `games_assets/catalog.json` 執行兩階段無衝突冪等同步（相容既有 `legacy_pk=1..5` 與 Neon 線上後台編輯，不會覆蓋或撞號）。
   * [games/management/commands/scaffold_game.py](games/management/commands/scaffold_game.py) 與 [games/management/commands/validate_games.py](games/management/commands/validate_games.py)：提供 AI 批次產出暗色合規 HTML5 遊戲骨架、開源單檔（MIT / Apache-2.0 / CC0）改寫匯入與 `--strict` 合約驗證工具鏈。
-  * [games/tests.py](games/tests.py)：包含期中核心功能測試（`SiteTests`）、遙測／回饋／Dashboard 測試（`AnalyticsTests`）、統一後台與 Agent 測試（`AdminAgentAndShellTests`）、安全強化測試（`BatchBHardeningTests`）、目錄與遊戲合約測試（`GameCatalogAndContractTests`）及三角色 RBAC／統一 Router／受控提案稽核與多輪回歸測試（`AdminAIRbacRouterAndProposalTests`），共 41 個測試案例。
+  * [games/tests.py](games/tests.py)：包含期中核心功能測試（`SiteTests`）、遙測／回饋／Dashboard 測試（`AnalyticsTests`）、統一後台與 Agent 測試（`AdminAgentAndShellTests`）、安全強化測試（`BatchBHardeningTests`）、目錄與遊戲合約測試（`GameCatalogAndContractTests`）、三角色 RBAC／統一 Router／受控提案稽核與多輪回歸測試（`AdminAIRbacRouterAndProposalTests`），以及前台改版與 `live`／員工 `self_test` 追蹤測試（`FrontendRedesignAndLiveTrackerTests`），共 43 個測試案例。
 * **前台模板與腳本 (`templates/`, `static/`)**
-  * [templates/index.html](templates/index.html)：單一頁面殼層，承載 `#homeView`、`#detailView`、`#playView`、追蹤控制面板 `#trackingPanel`、意見回饋表單 `#feedbackPanel`，以及 `#authDialog`、`#ratingDialog` 兩個 HTML5 `<dialog>` 彈窗，並透過 `json_script` 注入 `games-data` 與 `viewer-data`。
-  * [static/main.js](static/main.js)：主業務邏輯（客戶端搜尋/分類/排序/聯想下拉、詳情頁視覺化操作鍵盤指南、分級彈窗分流、iframe 劇院控制、會員認證與 CSRF 封裝 `postJson`）。
-  * [static/tracker.js](static/tracker.js)：自包含 IIFE 模組，暴露全域 `window.UITracker`，負責 opt-in 事件收集、可見停留時間分段計算、離線重試佇列與 JSON 匯出。
-  * [static/feedback.js](static/feedback.js)：處理 `#siteFeedbackForm` 驗證、提交 `/api/feedback/` 與相關追蹤埋點（依賴 `main.js` 的 `postJson` 與 `tracker.js` 的 `UITracker`）。
+  * [templates/index.html](templates/index.html)：單一頁面殼層，承載 `#homeView`、`#detailView`、`#playView`、頁尾意見回饋區 `#feedbackPanel` 與匿名統計隱私聲明，以及 `#authDialog`、`#ratingDialog` 兩個 HTML5 `<dialog>` 彈窗；透過 `json_script` 注入 `games-data`、`viewer-data`（含 `is_staff`）與 `IGAMER_TRACK_PHASE`。
+  * [static/main.js](static/main.js)：主業務邏輯（客戶端搜尋/分類/排序/聯想下拉與鍵盤無障礙、詳情頁鍵盤指南、分級彈窗分流、iframe 劇院控制、會員認證連動 `UITracker.switchPhase()` 與 CSRF 封裝 `postJson`）。
+  * [static/tracker.js](static/tracker.js)：自包含 IIFE 模組，暴露全域 `window.UITracker`，預設背景自動啟用（`igamer-tracker-v3` 輕量 `pending` 佇列上限 200 筆），依 `IGAMER_TRACK_PHASE` 區分一般流量 `live` 與員工自測 `self_test`，支援可見停留時間分段計算、防阻塞離線重試佇列與 Console 除錯 API。
+  * [static/feedback.js](static/feedback.js)：處理 `#siteFeedbackForm` 驗證、即時字數計算、評價膠囊高亮、提交 `/api/feedback/`（自動帶入當前 `test_phase`）與相關追蹤埋點（依賴 `main.js` 的 `postJson` 與 `tracker.js` 的 `UITracker`）。
   * [templates/admin/base_site.html](templates/admin/base_site.html)、[templates/admin/includes/ig_ai_widget.html](templates/admin/includes/ig_ai_widget.html)、[templates/admin/login.html](templates/admin/login.html)、[templates/admin/change_list.html](templates/admin/change_list.html)、[templates/admin/change_form.html](templates/admin/change_form.html)、[templates/admin/dashboard.html](templates/admin/dashboard.html)、[games/templatetags/ig_admin_tags.py](games/templatetags/ig_admin_tags.py)、[static/admin_shell.css](static/admin_shell.css)、[static/admin_shell.js](static/admin_shell.js)、[static/dashboard.css](static/dashboard.css)、[static/dashboard.js](static/dashboard.js)：構成統一無側欄後台殼層（5 分頁 Top Bar、亮暗主題變數、單列下拉篩選、標頭新增鈕）、100% 全寬分析工作台（6 張 Chart.js 圖表與全數值表降級），以及右下角浮動／右靠分割 AI 助手（獨立懸浮歷史／設定彈窗、近期 5 筆對話與純 DOM 安全 Markdown）。
 * **內嵌 HTML5 遊戲資源與規格 (`games_assets/`)**
   * [games_assets/catalog.json](games_assets/catalog.json)、[games_assets/GAME_CONTRACT.md](games_assets/GAME_CONTRACT.md)、[games_assets/THIRD_PARTY_NOTICES.md](games_assets/THIRD_PARTY_NOTICES.md)：遊戲目錄單一真相來源、標準化開發與 AI／開源匯入合約、第三方開源授權清冊。
@@ -239,27 +239,27 @@ sequenceDiagram
     end
 ```
 
-### Workflow 4：Opt-in 使用者行為追蹤與可靠上報（Week 10–11）
+### Workflow 4：預設背景使用者行為追蹤與可靠上報
 
-1. **預設關閉（Opt-in）**：使用者須主動展開 `#trackingPanel`、選擇測試階段（`peer_test` 同儕測試 / `self_test` 功能驗證）並點擊「開始測試」，系統才產生 `session_id` (UUID) 與重置 `seq = 0`，並將狀態寫入該分頁的 `sessionStorage`（鍵值 `igamer-tracker-v2`）。跨頁跳轉時維持同一個工作階段，關閉分頁自動結束。
+1. **預設啟用與身分自動分流**：一般訪客／會員進站即自動啟用追蹤並標記 `test_phase = 'live'`（一般使用）；員工（`is_staff`）登入前台時後端注入 `IGAMER_TRACK_PHASE = 'self_test'`（功能驗證），登入切換身分時透過 `UITracker.switchPhase()` 結算舊階段停留時間並輪換 `session_id`，避免自測數據污染一般流量。狀態與待傳送佇列保存於該分頁的 `sessionStorage`（鍵值 `igamer-tracker-v3`，`pending` 上限 200 筆、不保存全量歷史陣列）。
 2. **事件擷取類型**：
    * 頁面進入：`page_view`
    * 互動事件：`nav_click`、`button_click`、`filter_change`、`form_invalid`、`form_validated`
    * 搜尋防抖：`search`（輸入停頓 **500ms** 後觸發，**僅記錄 `keyword_length` 與 `result_count`**，不記錄搜尋字詞）
-   * 可見停留分段：`page_duration`（以 `performance.now()` 計算精確可見毫秒 `visible_ms`，於 `visibilitychange` 隱藏、`pagehide`、`stop`、`export` 時結算，切至背景分頁不累計）
-3. **非同步佇列與重試機制**：
-   * `track()` 同步寫入 `state.events` 與 `state.pending` 後呼叫 `flush()`，逐筆以 `fetch('/api/events/', { keepalive: true })` 傳送。
+   * 可見停留分段：`page_duration`（以 `performance.now()` 計算精確可見毫秒 `visible_ms`，於 `visibilitychange` 隱藏、`pagehide`、`stop`、`phase_change`/`auth_change` 時結算，切至背景分頁不累計）
+3. **非同步佇列與防阻塞重試機制**：
+   * `track()` 寫入 `state.pending` 後呼叫 `flush()`，逐筆以 `fetch('/api/events/', { keepalive: true })` 傳送；`400` / `409` / `413` 立即丟棄，`403` 最多重試 2 次，避免單一異常事件永久阻塞佇列。
    * 僅在後端回傳 `200` 且 `result.success === true && result.event_id === event.event_id` 時自 `pending` 移除。
-   * 失敗時保留於 `pending`，並在 `online`、分頁恢復可見、重新載入與每 **10 秒** `setInterval(flush, 10000)` 自動重試。
+   * 暫時性失敗保留於 `pending`，並在 `online`、分頁恢復可見、重新載入與每 **10 秒** `setInterval(flush, 10000)` 自動重試；`pagehide` / `hidden` 結算時若已有併發請求進行中，額外送出一次 `keepalive` 請求（依賴後端 `event_id` 冪等去重）。
 4. **後端驗證與冪等去重**（[games/analytics.py](games/analytics.py)）：
-   * 檢查必填鍵、`short_id` 正規式、`seq` 為非布林正整數、時區感知 ISO8601 時間、`event_type`/`page_id` 枚舉白名單，並將 `data` 過濾至允許的 10 個欄位。
+   * 檢查必填鍵、`short_id` 正規式、`seq` 為非布林正整數、時區感知 ISO8601 時間、`event_type`/`page_id`/`test_phase` 枚舉白名單（支援 `live`、`peer_test`、`self_test`），並將 `data` 過濾至允許的 10 個欄位。
    * 使用 `UIEvent.objects.get_or_create(event_id=...)`：完全相同的重試請求回傳 `200 {duplicate: true}`；若 `event_id` 相同但內容不一致則回傳 `409 Conflict`。
 
 ### Workflow 5：網站使用回饋蒐集
 
-1. 使用者在任何頁面（`home` / `detail` / `play`）底部的 `#feedbackPanel` 選擇 `like`（按讚）或 `dislike`（倒讚），填寫 1–2000 字意見。
-2. [static/feedback.js](static/feedback.js) 驗證欄位後呼叫 `postJson('/api/feedback/', {page_id, rating, comment})`。
-3. 後端寫入 `Feedback` 模型並回傳紀錄編號 `id`；若追蹤器開啟中，前端同步記錄 `form_validated` 與 `button_click (submit_feedback)`。
+1. 使用者在任何頁面（`home` / `detail` / `play`）頁尾的 `#feedbackPanel` 選擇 `like`（體驗不錯）或 `dislike`（需要改善），填寫 1–2000 字意見（附即時字數統計與膠囊高亮）。
+2. [static/feedback.js](static/feedback.js) 驗證欄位後呼叫 `postJson('/api/feedback/', {page_id, rating, comment, test_phase, game_id})`，其中 `test_phase` 自動帶入目前追蹤階段（一般訪客／會員為 `live`，員工為 `self_test`）。
+3. 後端寫入 `Feedback` 模型並回傳紀錄編號 `id`；前端同步透過 `UITracker.track()` 記錄 `form_validated` 與 `button_click (submit_feedback)`。
 
 ### Workflow 6：統一後台殼層、全寬統計工作台與浮動／分割 AI 助手
 
@@ -324,7 +324,7 @@ flowchart LR
 
     subgraph Outputs["資料輸出"]
         PageHTML["SSR Shell HTML + iframe HTML"]
-        JSONFile["匯出檔 igamer-events.json"]
+        CSVExport["去識別化回饋 CSV 匯出"]
         DashView["Chart.js 視覺化 + 數值表格 + 洞察"]
     end
 
@@ -338,13 +338,13 @@ flowchart LR
 
     UserInput -->|操作/搜尋長度| TrackSanitize
     BrowserEnv -->|visible_ms| TrackSanitize
-    TrackSanitize -->|exportJSON| JSONFile
     TrackSanitize -->|POST /api/events/| EventPipe --> T_Event
 
     UserInput -->|評價/意見| EventPipe --> T_FB
 
     T_Event --> AggPipe --> DashView
     T_FB --> AggPipe
+    T_FB --> CSVExport
 ```
 
 ### 2. 資料儲存介質與生命週期對照
@@ -353,7 +353,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | **資料庫 (`SQLite` / `Neon PG`)** | `User`, `Profile`, `Game`, `UIEvent`, `Feedback`, `AdminActionProposal`, `django_session` | 永久保存 | 單一真實來源（SSOT）；正式環境採 Neon SSL 連線 |
 | **HTTP Cookie** | `sessionid`、`csrftoken` | 依 Django Session 預設（正式環境強制 `Secure`） | 真正會話認證與 CSRF 防護，不以 `localStorage` 模擬登入 |
-| **`sessionStorage`** | `igamer-tracker-v2`（`enabled`, `session_id`, `seq`, `phase`, `events[]`, `pending[]`） | 單一分頁生命週期 | 跨同分頁跳轉保留工作階段與待重試事件；「清除本機」僅清空 `events[]` 而保留 `pending[]` |
+| **`sessionStorage`** | `igamer-tracker-v3`（`enabled`, `manual_stopped`, `session_id`, `seq`, `phase`, `pending[]`） | 單一分頁生命週期 | 跨同分頁跳轉保留工作階段與待重試事件；`pending[]` 上限 200 筆、不保存全量歷史陣列 |
 | **前端記憶體變數** | `GAMES_DATA`, `filteredGames`, `currentUser`, `visibleStart` | 單次頁面載入 | 支援零延遲即時搜尋／篩選與高精度可見時間計時 |
 | **遊戲內 `safeStorage`（`localStorage` 封裝）** | 各遊戲最高分紀錄（如 `maxTile2048_custom`、`igamer_game_<slug>_best`） | 單次遊玩記憶體保存（`sandbox="allow-scripts"` opaque origin） | 一律以 `try/catch` 包裝並自動退回記憶體保存，避免沙盒隔離下拋出 `SecurityError`，與主站資料流完全解耦 |
 
@@ -374,6 +374,6 @@ flowchart LR
 ### 潛在技術債與注意事項
 1. **前後端列表 API 切換評估**：[games/views.py](games/views.py) 的 `api_games()` 已同時支援 `sort=rating` 與 `sort=age`，且前端 `main.js` 排序平手鍵已與後端對齊；在 10～40 款遊戲規模下，前端記憶體篩選搭配 `#searchDropdown` 前 8 筆捲動上限仍維持零延遲，未來若擴充至上百款遊戲再評估改接後端分頁。
 2. **前台 XSS 防護覆蓋**：`main.js` 已針對 `title`、`en_title`、`description`、`summary`、`cover_gradient`、`rating_label`、`players`、`category`、`username` 等資料庫欄位全面套用 `escapeHtml()`，後續新增任何動態卡片或詳情欄位時仍須維持相同跳脫慣例。
-3. **Dashboard 階段篩選口徑**：`Feedback` 已補齊 `test_phase` 欄位，Dashboard 切換測試階段時會同步過濾行為事件與已標記階段之回饋（早期未標記之舊回饋僅於「全部階段」顯示）。
-4. **既有 `2048.html` 深色化與計分待辦**：[DEBUG_LOG.md](DEBUG_LOG.md) 之 Step 7（`2048.html` 深色主題與計分）與 Step 1（手機側邊欄 RWD）、Step 9（會員資訊頁）維持獨立待辦邊界；目前僅針對 `2048.html` 補上 `sandbox="allow-scripts"` 必要的 `try/catch` 安全儲存封裝。
+3. **Dashboard 階段篩選口徑**：`Feedback` 與 `UIEvent` 均支援 `live`（一般使用）、`peer_test`（同儕測試）與 `self_test`（功能驗證／員工自測）；Dashboard 切換階段時會同步過濾行為事件與已標記階段之回饋（早期未標記之舊回饋僅於「全部階段」顯示）。
+4. **既有 `2048.html` 深色化與計分待辦**：手機版 RWD 側邊欄橫向收合（Step 1）已於前台改版完成；[DEBUG_LOG.md](DEBUG_LOG.md) 之 Step 7（`2048.html` 深色主題與計分）與 Step 9（會員資訊頁）維持獨立待辦邊界。
 5. **`pagehide` 雙重送出與冪等依賴**：`tracker.js` 在 `pagehide` 時呼叫 `settle('pagehide')`（內部已觸發 `track()` → `flush()`）以提升離頁送達率；後端 `event_id` 冪等機制會安全回傳 `duplicate: true` 而不重複寫入。

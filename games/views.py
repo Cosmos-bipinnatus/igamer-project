@@ -41,7 +41,11 @@ def viewer(request):
     if not request.user.is_authenticated:
         return None
     profile = Profile.objects.filter(user=request.user).first()
-    return {'username': request.user.username, 'age': profile.age if profile else 0}
+    return {
+        'username': request.user.username,
+        'age': profile.age if profile else 0,
+        'is_staff': bool(request.user.is_staff),
+    }
 
 
 def get_client_ip(request):
@@ -103,11 +107,13 @@ def reset_rate_limit(bucket_key):
 @ensure_csrf_cookie
 def shell(request, page='home', game_id=0, viewer_data=None, use_cached_viewer=False):
     current_viewer = viewer_data if use_cached_viewer else viewer(request)
+    track_phase = 'self_test' if (request.user.is_authenticated and request.user.is_staff) else 'live'
     return render(request, 'index.html', {
         'games_data': [g.as_dict() for g in Game.objects.all().order_by('-score', 'id')],
         'viewer_data': current_viewer,
         'page': page,
         'game_id': game_id,
+        'track_phase': track_phase,
     })
 
 

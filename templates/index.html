@@ -4,84 +4,93 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>遊戲天堂 i-Gamer | Google Play Material Design 3 UI Redesign</title>
-  <link rel="stylesheet" href="{% static 'style.css' %}" />
+  <title>遊戲天堂 i-Gamer｜HTML5 免費小遊戲平台</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b111b'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='38'%3E%F0%9F%8E%AE%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="{% static 'style.css' %}?v=20261231" />
 </head>
 <body>
-  <!-- 1. 頂部全域導覽列 (HTML5 header) -->
+  <!-- 頂部全域導覽列 -->
   <header class="topbar">
-    <div class="brand" onclick="showHomeView()">
-      <span class="brand-icon">🎮</span>
-      <div>
+    <div class="brand" role="button" tabindex="0" onclick="showHomeView()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();showHomeView();}">
+      <span class="brand-icon" aria-hidden="true">🎮</span>
+      <div class="brand-text">
         <h1>遊戲天堂</h1>
-        <small>i-gamer.net (UI Redesign)</small>
+        <small>i-gamer.net</small>
       </div>
     </div>
 
-    <!-- 2. 優化後的智慧搜尋欄 -->
+    <!-- 智慧搜尋欄 -->
     <div class="search-container">
       <div class="search-box">
-        <span class="search-icon">🔍</span>
-        <input type="search" id="searchInput" placeholder="搜尋遊戲名稱、類型或標籤 (例如：小球、冰火、雙人、射擊)..." autocomplete="off" />
-        <button id="clearSearchBtn" class="clear-btn hidden" title="清除搜尋">✕</button>
+        <span class="search-icon" aria-hidden="true">🔍</span>
+        <input type="search" id="searchInput" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="searchDropdown" placeholder="搜尋遊戲名稱、類型或標籤（例如：小球、冰火、雙人、射擊）..." autocomplete="off" aria-label="搜尋遊戲" />
+        <button type="button" id="clearSearchBtn" class="clear-btn hidden" title="清除搜尋" aria-label="清除搜尋">✕</button>
       </div>
-      <!-- 即時智慧聯想下拉選單 -->
-      <div id="searchDropdown" class="search-dropdown hidden"></div>
+      <div id="searchDropdown" class="search-dropdown hidden" role="listbox" aria-label="搜尋建議"></div>
     </div>
 
-    <!-- 3. 會員狀態與註冊/登入 UI 入口 -->
+    <!-- 會員狀態與註冊/登入入口 -->
     <div class="user-actions" id="userPanel">
-      <button class="btn-outline" onclick="openAuthModal('login')">登入</button>
-      <button class="btn-primary" onclick="openAuthModal('register')">會員註冊</button>
+      <button type="button" class="btn-outline" onclick="openAuthModal('login')">登入</button>
+      <button type="button" class="btn-primary" onclick="openAuthModal('register')">會員註冊</button>
     </div>
   </header>
 
   <div class="app-layout">
-    <!-- 左側分類導覽列 (HTML5 aside) -->
+    <!-- 側邊分類導覽列（窄螢幕自動轉為橫向捲動分頁） -->
     <aside class="sidebar">
-      <nav>
+      <nav aria-label="遊戲分類">
         <div class="nav-title">探索分類</div>
-        <button class="nav-item active" onclick="filterCategory('全部', this)">🏠 首頁推薦</button>
-        <button class="nav-item" onclick="filterCategory('休閒趣味', this)">🎲 休閒趣味</button>
-        <button class="nav-item" onclick="filterCategory('雙人同樂', this)">👥 雙人同樂專區</button>
-        <button class="nav-item" onclick="filterCategory('動腦益智', this)">🧩 動腦益智</button>
-        <button class="nav-item" onclick="filterCategory('射擊遊戲', this)">🎯 射擊遊戲</button>
+        <div class="nav-list">
+          <button type="button" class="nav-item active" data-category="全部" onclick="filterCategory('全部', this)">
+            <span class="nav-item-label">🏠 首頁推薦</span>
+            <span class="nav-count" data-count-for="全部"></span>
+          </button>
+          <button type="button" class="nav-item" data-category="休閒趣味" onclick="filterCategory('休閒趣味', this)">
+            <span class="nav-item-label">🎲 休閒趣味</span>
+            <span class="nav-count" data-count-for="休閒趣味"></span>
+          </button>
+          <button type="button" class="nav-item" data-category="雙人同樂" onclick="filterCategory('雙人同樂', this)">
+            <span class="nav-item-label">👥 雙人同樂</span>
+            <span class="nav-count" data-count-for="雙人同樂"></span>
+          </button>
+          <button type="button" class="nav-item" data-category="動腦益智" onclick="filterCategory('動腦益智', this)">
+            <span class="nav-item-label">🧩 動腦益智</span>
+            <span class="nav-count" data-count-for="動腦益智"></span>
+          </button>
+          <button type="button" class="nav-item" data-category="射擊遊戲" onclick="filterCategory('射擊遊戲', this)">
+            <span class="nav-item-label">🎯 射擊遊戲</span>
+            <span class="nav-count" data-count-for="射擊遊戲"></span>
+          </button>
+        </div>
       </nav>
 
       <div class="safety-card">
         <h4>🛡️ 分級安全防護</h4>
-        <p id="safetyStatusText">目前為訪客模式。註冊/登入後系統將依您的生日自動檢核分級權限。</p>
+        <p id="safetyStatusText">目前為訪客模式，可暢玩 0+／6+ 遊戲；登入會員後將依登記年齡解鎖對應分級。</p>
       </div>
     </aside>
 
-    <!-- 主內容區 (HTML5 main) -->
+    <!-- 主內容區 -->
     <main class="main-content">
-      <details class="analytics-panel" id="trackingPanel">
-        <summary>使用者測試與操作紀錄 <span id="trackStatus" role="status"></span></summary>
-        <p>開始後只記錄操作類型、頁面、時間及搜尋長度等統計資訊，不記錄帳密、Email 或完整搜尋文字。停止後不再記錄；已上傳資料不會因清除本機紀錄而刪除。</p>
-        <div class="analytics-actions">
-          <label for="trackPhase">測試階段</label><select id="trackPhase"><option value="peer_test">同儕測試</option><option value="self_test">功能驗證</option></select>
-          <button type="button" class="btn-primary" id="trackStart">開始測試</button><button type="button" class="btn-outline" id="trackStop">停止測試</button><button type="button" class="btn-outline" id="trackRead">查看紀錄</button><button type="button" class="btn-outline" id="trackExport">匯出 JSON</button><button type="button" class="btn-outline" id="trackReset">清除本機</button>
-        </div><pre id="trackRecords" hidden></pre>
-      </details>
       <!-- 視圖 A：首頁與搜尋結果列表 -->
       <section id="homeView">
         <div class="filter-bar">
-          <div>
+          <div class="filter-heading">
             <h2 id="sectionTitle">精選推薦遊戲</h2>
             <div class="quick-tags">
-              <span>熱門標籤：</span>
-              <button class="tag-chip" onclick="quickTagSearch('雙人')">#雙人同樂</button>
-              <button class="tag-chip" onclick="quickTagSearch('滾球')">#滾球挑戰</button>
-              <button class="tag-chip" onclick="quickTagSearch('射擊')">#3D射擊</button>
-              <button class="tag-chip" onclick="quickTagSearch('解謎')">#解謎闖關</button>
+              <span class="quick-tags-label">熱門標籤：</span>
+              <button type="button" class="tag-chip" onclick="quickTagSearch('雙人')">#雙人同樂</button>
+              <button type="button" class="tag-chip" onclick="quickTagSearch('滾球')">#滾球挑戰</button>
+              <button type="button" class="tag-chip" onclick="quickTagSearch('射擊')">#3D射擊</button>
+              <button type="button" class="tag-chip" onclick="quickTagSearch('解謎')">#解謎闖關</button>
             </div>
           </div>
           <div class="sort-box">
-            <label for="sortSelect">排序：</label>
+            <label for="sortSelect">排序</label>
             <select id="sortSelect" onchange="applyFilters()">
-              <option value="score">依玩家評分 (高→低)</option>
-              <option value="rating">依分級年齡 (低→高)</option>
+              <option value="score">玩家評分（高→低）</option>
+              <option value="rating">分級年齡（低→高）</option>
             </select>
           </div>
         </div>
@@ -89,32 +98,64 @@
         <div id="gameGrid" class="game-grid"></div>
       </section>
 
-      <!-- 視圖 B：4. 視覺化遊戲詳情與操作說明頁 -->
+      <!-- 視圖 B：遊戲詳情與操作指南頁 -->
       <section id="detailView" class="hidden"></section>
 
       <!-- 視圖 C：沉浸式劇院遊戲遊玩畫面 -->
       <section id="playView" class="hidden"></section>
-      <section class="analytics-panel" id="feedbackPanel">
-        <h3>網站使用回饋</h3><p>請針對目前頁面的操作體驗提供意見。請勿填寫個人資料。</p>
-        <form id="siteFeedbackForm">
-          <fieldset><legend>使用評價</legend><label><input type="radio" name="rating" value="like" required> 👍 按讚</label> <label><input type="radio" name="rating" value="dislike" required> 👎 倒讚</label></fieldset>
-          <label for="siteFeedbackComment">具體建議</label><textarea id="siteFeedbackComment" required maxlength="2000" rows="3" placeholder="你覺得哪些功能好用？有哪些地方可以改善？"></textarea>
-          <button type="submit" class="btn-primary" id="siteFeedbackSubmit">送出回饋</button><p role="status" id="siteFeedbackStatus"></p>
-        </form>
-      </section>
+
+      <!-- 頁尾與精緻回饋區 -->
+      <footer class="site-footer">
+        <section class="feedback-card" id="feedbackPanel" aria-labelledby="feedbackHeading">
+          <div class="feedback-header">
+            <div>
+              <h3 id="feedbackHeading">意見與回饋</h3>
+              <p>歡迎分享您對目前頁面的操作體驗與建議，請勿填寫個人資料。</p>
+            </div>
+          </div>
+          <form id="siteFeedbackForm">
+            <fieldset class="rating-toggle-group">
+              <legend class="sr-only">使用評價</legend>
+              <label class="rating-pill rating-pill--like">
+                <input type="radio" name="rating" value="like" required />
+                <span>👍 體驗不錯</span>
+              </label>
+              <label class="rating-pill rating-pill--dislike">
+                <input type="radio" name="rating" value="dislike" required />
+                <span>👎 需要改善</span>
+              </label>
+            </fieldset>
+            <div class="feedback-textarea-wrap">
+              <label for="siteFeedbackComment" class="sr-only">具體建議</label>
+              <textarea id="siteFeedbackComment" required maxlength="2000" rows="3" placeholder="有哪些地方好用，或希望我們改善什麼？"></textarea>
+            </div>
+            <div class="feedback-footer-row">
+              <span class="feedback-counter" id="siteFeedbackCount">0 / 2000</span>
+              <div class="feedback-submit-wrap">
+                <p role="status" id="siteFeedbackStatus" class="feedback-status" aria-live="polite"></p>
+                <button type="submit" class="btn-primary" id="siteFeedbackSubmit">送出回饋</button>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <div class="footer-meta">
+          <p class="privacy-note">🔒 i-Gamer 遊戲天堂 · 網站僅匿名統計頁面瀏覽與互動操作以改善使用體驗，不記錄帳號、密碼、Email 或搜尋原文。</p>
+        </div>
+      </footer>
     </main>
   </div>
 
-  <!-- 真正由 Django 驗證的會員註冊 / 登入表單 -->
-  <dialog id="authDialog" class="modal-dialog">
+  <!-- 會員註冊 / 登入彈窗 -->
+  <dialog id="authDialog" class="modal-dialog" aria-labelledby="authModalTitle">
     <div class="modal-content">
       <div class="modal-header">
         <h3 id="authModalTitle">會員註冊</h3>
-        <button class="close-btn" onclick="closeAuthModal()">✕</button>
+        <button type="button" class="close-btn" onclick="closeAuthModal()" aria-label="關閉">✕</button>
       </div>
       <div class="auth-tabs">
-        <button id="tabLogin" class="tab-btn" onclick="switchAuthTab('login')">會員登入</button>
-        <button id="tabRegister" class="tab-btn active" onclick="switchAuthTab('register')">免費註冊</button>
+        <button type="button" id="tabLogin" class="tab-btn" onclick="switchAuthTab('login')">會員登入</button>
+        <button type="button" id="tabRegister" class="tab-btn active" onclick="switchAuthTab('register')">免費註冊</button>
       </div>
       <form id="authForm" onsubmit="handleAuthSubmit(event)">
         <div class="form-group">
@@ -131,7 +172,7 @@
           <small id="passwordHint" class="form-hint">密碼至少 8 碼，不可過於常見、純數字或與帳號相似。</small>
         </div>
         <div class="form-group" id="birthdateGroup">
-          <label for="authBirthdate">出生年月日 (用於遊戲分級年齡檢核)</label>
+          <label for="authBirthdate">出生年月日（用於遊戲分級年齡檢核）</label>
           <input type="date" id="authBirthdate" />
         </div>
         <p id="authFeedback" class="feedback-msg" role="alert"></p>
@@ -140,32 +181,34 @@
     </div>
   </dialog>
 
-  <!-- 5. 遊戲啟動前：分級制度告知與年齡驗證 HTML5 Dialog 彈窗 -->
-  <dialog id="ratingDialog" class="modal-dialog">
+  <!-- 遊戲分級告知與年齡驗證彈窗 -->
+  <dialog id="ratingDialog" class="modal-dialog" aria-labelledby="ratingGameTitle">
     <div class="modal-content rating-modal">
       <div id="ratingBadgeHeader" class="rating-header"></div>
       <h3 id="ratingGameTitle">遊戲名稱</h3>
       <p id="ratingDescText" class="rating-desc"></p>
 
-      <!-- 針對需年齡驗證或家長 PIN 碼之區塊 -->
       <div id="ageVerifySection" class="age-verify-box hidden">
-        <label id="ageVerifyMessage">⚠️ 此遊戲需要先登入，且會員登記年齡須符合分級要求。</label>
-
+        <p id="ageVerifyMessage">⚠️ 此遊戲需要先登入，且會員登記年齡須符合分級要求。</p>
         <small id="ageVerifyError" class="error-text"></small>
       </div>
 
       <div class="modal-actions">
-        <button class="btn-outline" onclick="closeRatingModal()">返回</button>
-        <button class="btn-primary" id="confirmPlayBtn">我已了解分級規範，開始遊戲</button>
+        <button type="button" class="btn-outline" onclick="closeRatingModal()">返回</button>
+        <button type="button" class="btn-primary" id="confirmPlayBtn">我已了解分級規範，開始遊戲</button>
       </div>
     </div>
   </dialog>
 
   {{ games_data|json_script:"games-data" }}
   {{ viewer_data|json_script:"viewer-data" }}
-  <script>window.IGAMER_PAGE = "{{ page }}"; window.IGAMER_GAME_ID = {{ game_id }};</script>
-  <script src="{% static 'tracker.js' %}"></script>
-  <script src="{% static 'main.js' %}"></script>
-  <script src="{% static 'feedback.js' %}"></script>
+  <script>
+    window.IGAMER_PAGE = "{{ page }}";
+    window.IGAMER_GAME_ID = {{ game_id }};
+    window.IGAMER_TRACK_PHASE = "{{ track_phase|default:'live' }}";
+  </script>
+  <script src="{% static 'tracker.js' %}?v=20261230"></script>
+  <script src="{% static 'main.js' %}?v=20261230"></script>
+  <script src="{% static 'feedback.js' %}?v=20261230"></script>
 </body>
 </html>
