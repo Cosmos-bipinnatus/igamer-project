@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>霓虹雙人桌球對決 - Neon Dual Pong</title>
+<style>
+  :root {
+    --bg: #0f141c;
+    --surface: #18202c;
+    --surface-2: #1f2937;
+    --border: #374151;
+    --accent: #38bdf8;
+    --p2: #ec4899;
+    --text: #f3f4f6;
+    --muted: #9ca3af;
+    --good: #34d399;
+    --warn: #fbbf24;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .shell {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .hud {
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: 6px 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-size: 13px;
+  }
+  .hud-stats {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    font-weight: 600;
+  }
+  .stat { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); white-space: nowrap; }
+  .stat.p1 strong { color: var(--accent); font-variant-numeric: tabular-nums; }
+  .stat.p2 strong { color: var(--p2); font-variant-numeric: tabular-nums; }
+  .stat.rally strong { color: var(--warn); font-variant-numeric: tabular-nums; }
+  .stat.best strong { color: var(--good); font-variant-numeric: tabular-nums; }
+  .hud-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .hud-btn {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px 9px;
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .hud-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .hud-btn.active { border-color: var(--p2); color: var(--p2); background: rgba(236, 72, 153, 0.12); }
+  .hud-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .stage {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .board-wrap {
+    position: relative;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 800 / 440;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 800 / 440;
+    background: #090e18;
+    border: 2px solid #2b3a50;
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    display: block;
+    touch-action: none;
+  }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(15, 20, 28, 0.82);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .overlay.hidden { display: none; }
+  .dialog {
+    text-align: center;
+    padding: 20px 26px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    max-width: 400px;
+    width: 100%;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  }
+  .dialog h2 { font-size: 23px; margin-bottom: 8px; color: var(--accent); }
+  .dialog.p2win h2 { color: var(--p2); }
+  .dialog.paused h2 { color: var(--warn); }
+  .dialog p { font-size: 13px; color: var(--muted); line-height: 1.55; margin-bottom: 12px; }
+  .dialog-keys {
+    display: inline-block;
+    font-size: 12px;
+    color: var(--text);
+    background: #0f172a;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 12px;
+    margin-bottom: 14px;
+    line-height: 1.55;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: #0f141c;
+    border: none;
+    border-radius: 10px;
+    padding: 9px 24px;
+    font-weight: 700;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .btn-primary:hover { filter: brightness(1.08); }
+  @media (max-width: 680px) {
+    .board-wrap { width: 100%; height: auto; }
+    .shell { padding: 6px 8px; gap: 6px; }
+    .hud { padding: 5px 8px; font-size: 12px; }
+    .hud-stats { gap: 6px 10px; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="hud">
+    <div class="hud-stats">
+      <span class="stat p1">1P <strong id="p1ScoreVal">0</strong></span>
+      <span class="stat p2">2P <strong id="p2ScoreVal">0</strong></span>
+      <span class="stat rally">回合 <strong id="rallyVal">0</strong></span>
+      <span class="stat best">最長 <strong id="bestRallyVal">0</strong></span>
+      <span class="stat">先得 <strong>7</strong> 分制勝</span>
+    </div>
+    <div class="hud-actions">
+      <button type="button" class="hud-btn active" id="modeBtn">2P 雙人對戰</button>
+      <button type="button" class="hud-btn" id="muteBtn" aria-label="切換音效">🔊</button>
+      <button type="button" class="hud-btn" id="pauseBtn">暫停</button>
+      <button type="button" class="hud-btn" id="restartBtn">↻ 重新開始</button>
+    </div>
+  </header>
+  <main class="stage">
+    <div class="board-wrap">
+      <canvas id="gameCanvas" width="800" height="440" aria-label="霓虹雙人桌球對決遊戲畫布"></canvas>
+      <div id="overlay" class="overlay">
+        <div id="dialog" class="dialog">
+          <h2 id="overlayTitle">霓虹雙人桌球對決</h2>
+          <p id="overlayDesc">單機雙人高速對決！移動球拍接球可施加切球旋轉弧線，連續來回球速將不斷提升，率先取得 7 分獲勝！</p>
+          <div class="dialog-keys">1P（藍）：[W] / [S] ｜ 2P（粉）：[↑] / [↓]<br>[空白鍵]：開球／開始 ｜ [P]：暫停 ｜ [R]：重新開始</div>
+          <div><button type="button" class="btn-primary" id="startBtn">開始對決</button></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // Sandbox-safe storage wrapper
+  const memStore = Object.create(null);
+  const KEY_BEST_RALLY = 'igamer_ai_dual_pong_best_rally';
+  const KEY_MUTE = 'igamer_ai_dual_pong_mute';
+  function safeGet(key, fallback = '0') {
+    try {
+      const v = localStorage.getItem(key);
+      return v !== null ? v : (memStore[key] ?? fallback);
+    } catch (_) {
+      return memStore[key] ?? fallback;
+    }
+  }
+  function safeSet(key, val) {
+    const s = String(val);
+    memStore[key] = s;
+    try { localStorage.setItem(key, s); } catch (_) {}
+  }
+
+  let audioCtx = null;
+  let muted = safeGet(KEY_MUTE, '0') === '1';
+  function unlockAudio() {
+    try {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+    } catch (_) {}
+  }
+  function playTone(freq, endFreq, dur, type = 'square', vol = 0.045) {
+    if (muted || !audioCtx) return;
+    try {
+      const t = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      if (endFreq !== freq) osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), t + dur);
+      gain.gain.setValueAtTime(vol, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + dur);
+    } catch (_) {}
+  }
+
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width;
+  const H = canvas.height;
+
+  const p1ScoreEl = document.getElementById('p1ScoreVal');
+  const p2ScoreEl = document.getElementById('p2ScoreVal');
+  const rallyEl = document.getElementById('rallyVal');
+  const bestRallyEl = document.getElementById('bestRallyVal');
+  const modeBtn = document.getElementById('modeBtn');
+  const muteBtn = document.getElementById('muteBtn');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const restartBtn = document.getElementById('restartBtn');
+  const overlayEl = document.getElementById('overlay');
+  const dialogEl = document.getElementById('dialog');
+  const overlayTitleEl = document.getElementById('overlayTitle');
+  const overlayDescEl = document.getElementById('overlayDesc');
+  const startBtn = document.getElementById('startBtn');
+
+  const PREVENT_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', ' ']);
+  const pressedKeys = new Set();
+
+  const WIN_SCORE = 7;
+  const PADDLE_W = 14;
+  const PADDLE_H = 88;
+  const PADDLE_SPEED = 420;
+  const BASE_BALL_SPEED = 360;
+  const MAX_BALL_SPEED = 740;
+
+  let mode = 'ready'; // ready | playing | paused | gameover
+  let vsAI = false;
+  let p1Score = 0;
+  let p2Score = 0;
+  let rally = 0;
+  let bestRally = Number(safeGet(KEY_BEST_RALLY, '0')) || 0;
+  let serveTimer = 0;
+  let serveDir = 1;
+  let lastTime = 0;
+
+  const p1 = { x: 26, y: (H - PADDLE_H) / 2, vy: 0, flash: 0 };
+  const p2 = { x: W - 26 - PADDLE_W, y: (H - PADDLE_H) / 2, vy: 0, flash: 0 };
+  const ball = { x: W / 2, y: H / 2, vx: BASE_BALL_SPEED, vy: 0, r: 9, spin: 0, speed: BASE_BALL_SPEED };
+  let trail = [];
+  let particles = [];
+
+  function updateMuteUI() {
+    muteBtn.textContent = muted ? '🔇' : '🔊';
+  }
+  updateMuteUI();
+  bestRallyEl.textContent = bestRally;
+
+  function syncHUD() {
+    p1ScoreEl.textContent = p1Score;
+    p2ScoreEl.textContent = p2Score;
+    rallyEl.textContent = rally;
+    if (rally > bestRally) {
+      bestRally = rally;
+      bestRallyEl.textContent = bestRally;
+      safeSet(KEY_BEST_RALLY, bestRally);
+    }
+  }
+
+  function setOverlay(visible, stateClass = '', title = '', desc = '', btnText = '開始對決') {
+    overlayEl.classList.toggle('hidden', !visible);
+    dialogEl.className = stateClass ? `dialog ${stateClass}` : 'dialog';
+    if (title) overlayTitleEl.textContent = title;
+    if (desc) overlayDescEl.textContent = desc;
+    if (btnText) startBtn.textContent = btnText;
+  }
+
+  function spawnParticles(x, y, color, count = 12) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 80 + Math.random() * 190;
+      particles.push({
+        x, y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        life: 0.28 + Math.random() * 0.24,
+        maxLife: 0.52,
+        r: 2 + Math.random() * 2.5,
+        color,
+      });
+    }
+  }
+
+  function setupServe(dir) {
+    serveDir = dir;
+    serveTimer = 0.85;
+    ball.x = W / 2;
+    ball.y = H / 2;
+    ball.speed = BASE_BALL_SPEED;
+    ball.spin = 0;
+    const angle = (Math.random() - 0.5) * 0.5;
+    ball.vx = Math.cos(angle) * ball.speed * dir;
+    ball.vy = Math.sin(angle) * ball.speed;
+    trail = [];
+    rally = 0;
+    syncHUD();
+  }
+
+  function resetGame() {
+    p1Score = 0;
+    p2Score = 0;
+    p1.y = (H - PADDLE_H) / 2;
+    p2.y = (H - PADDLE_H) / 2;
+    p1.vy = 0;
+    p2.vy = 0;
+    particles = [];
+    pressedKeys.clear();
+    mode = 'playing';
+    setupServe(Math.random() < 0.5 ? 1 : -1);
+    setOverlay(false);
+    pauseBtn.textContent = '暫停';
+    window.focus();
+  }
+
+  function togglePause() {
+    if (mode === 'playing') {
+      mode = 'paused';
+      pressedKeys.clear();
+      pauseBtn.textContent = '繼續';
+      setOverlay(true, 'paused', '比賽暫停中', '點擊繼續或按 [P]／[空白鍵] 回到賽場。', '繼續對決');
+    } else if (mode === 'paused') {
+      mode = 'playing';
+      pauseBtn.textContent = '暫停';
+      setOverlay(false);
+      window.focus();
+    }
+  }
+
+  function pauseForBlur() {
+    pressedKeys.clear();
+    if (mode === 'playing') {
+      mode = 'paused';
+      pauseBtn.textContent = '繼續';
+      setOverlay(true, 'paused', '比賽暫停中', '視窗失焦自動暫停，點擊繼續。', '繼續對決');
+    }
+  }
+
+  window.addEventListener('pointerdown', () => {
+    unlockAudio();
+    window.focus();
+  });
+  window.addEventListener('blur', pauseForBlur);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pauseForBlur();
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (PREVENT_KEYS.has(e.key) || PREVENT_KEYS.has(e.code)) {
+      e.preventDefault();
+    }
+    unlockAudio();
+    const code = e.code || e.key;
+    pressedKeys.add(code);
+    if (code === 'KeyR') {
+      resetGame();
+    } else if (code === 'KeyP') {
+      if (mode === 'playing' || mode === 'paused') togglePause();
+    } else if ((code === 'Space' || code === 'Enter') && mode !== 'playing') {
+      if (mode === 'paused') togglePause();
+      else resetGame();
+    }
+  });
+  window.addEventListener('keyup', (e) => {
+    pressedKeys.delete(e.code || e.key);
+  });
+
+  modeBtn.addEventListener('click', () => {
+    vsAI = !vsAI;
+    modeBtn.textContent = vsAI ? '1P vs AI' : '2P 雙人對戰';
+    modeBtn.classList.toggle('active', !vsAI);
+    window.focus();
+  });
+  muteBtn.addEventListener('click', () => {
+    unlockAudio();
+    muted = !muted;
+    safeSet(KEY_MUTE, muted ? '1' : '0');
+    updateMuteUI();
+    window.focus();
+  });
+  pauseBtn.addEventListener('click', togglePause);
+  restartBtn.addEventListener('click', resetGame);
+  startBtn.addEventListener('click', () => {
+    unlockAudio();
+    if (mode === 'paused') togglePause();
+    else resetGame();
+  });
+
+  function updatePaddle(p, dir, dt) {
+    p.vy = dir * PADDLE_SPEED;
+    p.y = Math.max(8, Math.min(H - PADDLE_H - 8, p.y + p.vy * dt));
+    if (p.flash > 0) p.flash = Math.max(0, p.flash - dt);
+  }
+
+  function handlePaddleBounce(p, isLeft) {
+    const center = p.y + PADDLE_H / 2;
+    const rel = Math.max(-1, Math.min(1, (ball.y - center) / (PADDLE_H / 2)));
+    ball.speed = Math.min(MAX_BALL_SPEED, ball.speed + 28);
+    // Spin imparted from paddle vertical velocity
+    ball.spin = Math.max(-220, Math.min(220, p.vy * 0.42));
+    const maxAngle = Math.PI * 0.34;
+    const angle = rel * maxAngle;
+    const dir = isLeft ? 1 : -1;
+    ball.vx = Math.cos(angle) * ball.speed * dir;
+    ball.vy = Math.sin(angle) * ball.speed + p.vy * 0.14;
+    ball.x = isLeft ? p.x + PADDLE_W + ball.r + 1 : p.x - ball.r - 1;
+    p.flash = 0.16;
+    rally += 1;
+    syncHUD();
+    spawnParticles(ball.x, ball.y, isLeft ? '#38bdf8' : '#ec4899', 14);
+    playTone(isLeft ? 480 : 540, 260, 0.08, 'triangle', 0.055);
+  }
+
+  function update(dt) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.life -= dt;
+      if (pt.life <= 0) particles.splice(i, 1);
+    }
+    if (mode !== 'playing') return;
+
+    // 1P input (W/S)
+    let p1Dir = 0;
+    if (pressedKeys.has('KeyW')) p1Dir -= 1;
+    if (pressedKeys.has('KeyS')) p1Dir += 1;
+    updatePaddle(p1, p1Dir, dt);
+
+    // 2P input (ArrowUp/ArrowDown) or optional AI
+    let p2Dir = 0;
+    if (vsAI) {
+      const targetY = ball.vx > 0 ? ball.y : H / 2;
+      const center = p2.y + PADDLE_H / 2;
+      if (targetY < center - 12) p2Dir = -0.84;
+      else if (targetY > center + 12) p2Dir = 0.84;
+    } else {
+      if (pressedKeys.has('ArrowUp')) p2Dir -= 1;
+      if (pressedKeys.has('ArrowDown')) p2Dir += 1;
+    }
+    updatePaddle(p2, p2Dir, dt);
+
+    if (serveTimer > 0) {
+      serveTimer = Math.max(0, serveTimer - dt);
+      return;
+    }
+
+    // Apply curve spin
+    ball.vy += ball.spin * dt * 1.15;
+    ball.spin *= Math.pow(0.86, dt * 10);
+
+    ball.x += ball.vx * dt;
+    ball.y += ball.vy * dt;
+
+    // Keep total speed consistent
+    const curSpd = Math.hypot(ball.vx, ball.vy) || 1;
+    if (curSpd > MAX_BALL_SPEED) {
+      const s = MAX_BALL_SPEED / curSpd;
+      ball.vx *= s;
+      ball.vy *= s;
+    }
+
+    trail.push({ x: ball.x, y: ball.y });
+    if (trail.length > 14) trail.shift();
+
+    // Wall bounce
+    if (ball.y - ball.r < 6) {
+      ball.y = 6 + ball.r;
+      ball.vy = Math.abs(ball.vy);
+      playTone(300, 190, 0.05, 'sine', 0.035);
+      spawnParticles(ball.x, ball.y, '#94a3b8', 6);
+    } else if (ball.y + ball.r > H - 6) {
+      ball.y = H - 6 - ball.r;
+      ball.vy = -Math.abs(ball.vy);
+      playTone(300, 190, 0.05, 'sine', 0.035);
+      spawnParticles(ball.x, ball.y, '#94a3b8', 6);
+    }
+
+    // Paddle collisions
+    if (
+      ball.vx < 0 &&
+      ball.x - ball.r <= p1.x + PADDLE_W &&
+      ball.x + ball.r >= p1.x &&
+      ball.y >= p1.y - 4 &&
+      ball.y <= p1.y + PADDLE_H + 4
+    ) {
+      handlePaddleBounce(p1, true);
+    } else if (
+      ball.vx > 0 &&
+      ball.x + ball.r >= p2.x &&
+      ball.x - ball.r <= p2.x + PADDLE_W &&
+      ball.y >= p2.y - 4 &&
+      ball.y <= p2.y + PADDLE_H + 4
+    ) {
+      handlePaddleBounce(p2, false);
+    }
+
+    // Scoring
+    if (ball.x < -20) {
+      p2Score += 1;
+      spawnParticles(12, Math.max(20, Math.min(H - 20, ball.y)), '#ec4899', 22);
+      playTone(220, 460, 0.24, 'sawtooth', 0.06);
+      syncHUD();
+      if (p2Score >= WIN_SCORE) {
+        mode = 'gameover';
+        setOverlay(true, 'p2win', vsAI ? 'AI 獲勝！' : '2P（粉）獲勝！', `最終比數 ${p1Score} : ${p2Score} ｜ 最長來回 ${bestRally} 拍`, '再戰一場');
+      } else {
+        setupServe(-1);
+      }
+    } else if (ball.x > W + 20) {
+      p1Score += 1;
+      spawnParticles(W - 12, Math.max(20, Math.min(H - 20, ball.y)), '#38bdf8', 22);
+      playTone(220, 520, 0.24, 'sawtooth', 0.06);
+      syncHUD();
+      if (p1Score >= WIN_SCORE) {
+        mode = 'gameover';
+        setOverlay(true, '', '1P（藍）獲勝！', `最終比數 ${p1Score} : ${p2Score} ｜ 最長來回 ${bestRally} 拍`, '再戰一場');
+      } else {
+        setupServe(1);
+      }
+    }
+  }
+
+  function draw() {
+    ctx.fillStyle = '#090e18';
+    ctx.fillRect(0, 0, W, H);
+
+    // Goal edge glow
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+    ctx.fillRect(0, 0, 5, H);
+    ctx.fillStyle = 'rgba(236, 72, 153, 0.14)';
+    ctx.fillRect(W - 5, 0, 5, H);
+
+    // Top/Bottom court rails
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(0, 0, W, 6);
+    ctx.fillRect(0, H - 6, W, 6);
+
+    // Center dashed net & circle
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([12, 12]);
+    ctx.beginPath();
+    ctx.moveTo(W / 2, 12);
+    ctx.lineTo(W / 2, H - 12);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.12)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(W / 2, H / 2, 54, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Big subtle score watermarks
+    ctx.font = 'bold 92px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+    ctx.fillText(String(p1Score), W * 0.26, H / 2);
+    ctx.fillStyle = 'rgba(236, 72, 153, 0.12)';
+    ctx.fillText(String(p2Score), W * 0.74, H / 2);
+
+    // Speed-tinted ball trail
+    const speedRatio = Math.min(1, (ball.speed - BASE_BALL_SPEED) / (MAX_BALL_SPEED - BASE_BALL_SPEED));
+    const ballCol = speedRatio > 0.65 ? '#fbbf24' : speedRatio > 0.35 ? '#a78bfa' : '#f8fafc';
+    for (let i = 0; i < trail.length; i++) {
+      const t = trail[i];
+      const frac = (i + 1) / trail.length;
+      ctx.fillStyle = speedRatio > 0.65
+        ? `rgba(251, 191, 36, ${frac * 0.35})`
+        : `rgba(56, 189, 248, ${frac * 0.3})`;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, ball.r * (0.4 + frac * 0.55), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Paddles
+    ctx.save();
+    ctx.shadowBlur = 16;
+    ctx.shadowColor = '#38bdf8';
+    ctx.fillStyle = p1.flash > 0 ? '#e0f2fe' : '#38bdf8';
+    ctx.beginPath();
+    ctx.roundRect(p1.x, p1.y, PADDLE_W, PADDLE_H, 7);
+    ctx.fill();
+
+    ctx.shadowColor = '#ec4899';
+    ctx.fillStyle = p2.flash > 0 ? '#fce7f3' : '#ec4899';
+    ctx.beginPath();
+    ctx.roundRect(p2.x, p2.y, PADDLE_W, PADDLE_H, 7);
+    ctx.fill();
+    ctx.restore();
+
+    // Ball
+    ctx.save();
+    ctx.shadowColor = ballCol;
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = ballCol;
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Spin indicator arc when significant spin
+    if (Math.abs(ball.spin) > 45 && serveTimer <= 0) {
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, ball.r + 5, ball.spin > 0 ? 0 : Math.PI, ball.spin > 0 ? Math.PI : Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Serve countdown banner
+    if (serveTimer > 0 && mode === 'playing') {
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(serveDir > 0 ? '→ 準備發球' : '← 準備發球', W / 2, H / 2 - 44);
+    }
+
+    // Particles
+    for (const pt of particles) {
+      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Speed bar bottom center
+    ctx.fillStyle = '#475569';
+    ctx.font = '11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`球速 ${Math.round(ball.speed)} ｜ 旋轉 ${Math.round(Math.abs(ball.spin))}`, W / 2, H - 18);
+  }
+
+  function loop(ts) {
+    const dt = lastTime ? Math.min(0.05, (ts - lastTime) / 1000) : 0;
+    lastTime = ts;
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  syncHUD();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

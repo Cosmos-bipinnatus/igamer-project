@@ -9,7 +9,7 @@
 ### 1. 遊戲探索與互動體驗
 * **即時搜尋與智慧聯想**：支援遊戲中英文名稱與標籤搜尋，同步顯示聯想下拉選單（`#searchDropdown`，最多顯示前 8 筆並支援捲動上限），並提供單一自訂清除鈕與跨欄空狀態重置。
 * **分類與排序篩選**：支援側邊欄分類（全部、休閒趣味、雙人同樂、動腦益智、射擊遊戲）、熱門標籤快速檢索，以及依評分或分級年齡排序（平手鍵前後端一致）。
-* **視覺化操作指南與展示區分**：詳情頁依 `controls_type`（`DUAL_KEYBOARD`、`PUZZLE_SLIDE`、`SINGLE_WASD`）繪製鍵盤操作提示；已實作的 HTML5 遊戲透過 `sandbox="allow-scripts"` 隔離內嵌遊玩、支援重新開始與全螢幕，未開放遊玩的遊戲則明確標示「展示頁・尚未開放遊玩」。
+* **視覺化操作指南與展示區分**：詳情頁依 `controls_type`（`DUAL_KEYBOARD`、`PUZZLE_SLIDE`、`SINGLE_WASD`）繪製鍵盤操作提示；目前目錄共收錄 **14 款遊戲（12 款可玩 HTML5：3 原生 + 4 MIT 開源改寫 + 5 AI 原創；2 款展示頁）**，已實作的 HTML5 遊戲透過 `sandbox="allow-scripts"` 隔離內嵌遊玩、支援重新開始與全螢幕，未開放遊玩的遊戲則明確標示「展示頁・尚未開放遊玩」。
 
 ### 2. 會員認證與三層分級安全防護
 * **Django Session + CSRF 認證**：取代前端模擬登入，使用真實密碼強度驗證（至少 8 碼、不可過於常見或純數字）、出生日期檢核與 `HttpOnly` / `Secure` Cookie 防護。
@@ -75,7 +75,7 @@ igamer-project/
 │       ├── seed_games.py       # 自 catalog.json 兩階段無衝突冪等同步遊戲資料
 │       ├── scaffold_game.py    # 一鍵產出合規 HTML5 遊戲骨架或匯入開源單檔
 │       └── validate_games.py   # 批次驗證 catalog.json、白名單安全、授權與遊戲合約
-├── games_assets/               # 獨立 HTML5 遊戲檔 + catalog.json + GAME_CONTRACT.md + THIRD_PARTY_NOTICES.md
+├── games_assets/               # 12 款可玩 HTML5 遊戲（3 原生 + 4 MIT 開源 + 5 AI 原創）+ catalog.json + GAME_CONTRACT.md + THIRD_PARTY_NOTICES.md
 ├── static/                     # main.js, tracker.js, feedback.js, admin_shell.*, dashboard.*, style.css
 ├── templates/                  # index.html 與 admin/ (base_site, login, change_list, change_form, dashboard, includes/ig_ai_widget)
 ├── build.sh                    # Render 建置腳本（install, collectstatic, migrate, seed_games）

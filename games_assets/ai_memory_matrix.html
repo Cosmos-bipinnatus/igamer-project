@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>賽博記憶矩陣 - Cyber Memory Matrix</title>
+<style>
+  :root {
+    --bg: #0f141c;
+    --surface: #18202c;
+    --surface-2: #1f2937;
+    --border: #374151;
+    --accent: #38bdf8;
+    --text: #f3f4f6;
+    --muted: #9ca3af;
+    --good: #34d399;
+    --warn: #fbbf24;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .shell {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .hud {
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: 6px 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-size: 13px;
+  }
+  .hud-stats {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    font-weight: 600;
+  }
+  .stat { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); white-space: nowrap; }
+  .stat strong { color: var(--accent); font-variant-numeric: tabular-nums; }
+  .stat.best strong { color: var(--warn); }
+  .stat.lvl strong { color: var(--good); }
+  .stat.hp strong { color: var(--danger); }
+  .hud-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .hud-btn {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px 9px;
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .hud-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .hud-btn.active { border-color: var(--accent); color: var(--accent); background: rgba(56, 189, 248, 0.14); }
+  .hud-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .stage {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .board-wrap {
+    position: relative;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 720 / 440;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 720 / 440;
+    background: #0b111d;
+    border: 2px solid #263549;
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    display: block;
+    cursor: pointer;
+    touch-action: none;
+  }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(15, 20, 28, 0.84);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .overlay.hidden { display: none; }
+  .dialog {
+    text-align: center;
+    padding: 20px 26px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    max-width: 400px;
+    width: 100%;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  }
+  .dialog h2 { font-size: 23px; margin-bottom: 8px; color: var(--accent); }
+  .dialog.gameover h2 { color: var(--danger); }
+  .dialog.paused h2 { color: var(--warn); }
+  .dialog p { font-size: 13px; color: var(--muted); line-height: 1.55; margin-bottom: 12px; }
+  .dialog-keys {
+    display: inline-block;
+    font-size: 12px;
+    color: var(--text);
+    background: #0f172a;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 12px;
+    margin-bottom: 14px;
+    line-height: 1.5;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: #0f141c;
+    border: none;
+    border-radius: 10px;
+    padding: 9px 24px;
+    font-weight: 700;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .btn-primary:hover { filter: brightness(1.08); }
+  @media (max-width: 680px) {
+    .board-wrap { width: 100%; height: auto; }
+    .shell { padding: 6px 8px; gap: 6px; }
+    .hud { padding: 5px 8px; font-size: 12px; }
+    .hud-stats { gap: 6px 10px; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="hud">
+    <div class="hud-stats">
+      <span class="stat">分數 <strong id="scoreVal">0</strong></span>
+      <span class="stat best">最高 <strong id="bestVal">0</strong></span>
+      <span class="stat lvl">關卡 <strong id="levelVal">1</strong></span>
+      <span class="stat">矩陣 <strong id="gridVal">3×3</strong></span>
+      <span class="stat hp">生命 <strong id="hpVal">3</strong></span>
+    </div>
+    <div class="hud-actions">
+      <button type="button" class="hud-btn active" id="modeBtn">模式：順序重現</button>
+      <button type="button" class="hud-btn" id="muteBtn" aria-label="切換音效">🔊</button>
+      <button type="button" class="hud-btn" id="pauseBtn">暫停</button>
+      <button type="button" class="hud-btn" id="restartBtn">↻ 重新開始</button>
+    </div>
+  </header>
+  <main class="stage">
+    <div class="board-wrap">
+      <canvas id="gameCanvas" width="720" height="440" aria-label="賽博記憶矩陣遊戲畫布"></canvas>
+      <div id="overlay" class="overlay">
+        <div id="dialog" class="dialog">
+          <h2 id="overlayTitle">賽博記憶矩陣</h2>
+          <p id="overlayDesc">觀察霓虹方塊亮起的順序或位置，並正確重現！隨著關卡推進，矩陣將從 3×3 逐步擴大至 6×6。</p>
+          <div class="dialog-keys">方向鍵 / WASD：移動選格 ｜ [空白鍵]/[Enter]：確認<br>滑鼠點擊：直接選格 ｜ [P]：暫停 ｜ [R]：重新開始</div>
+          <div><button type="button" class="btn-primary" id="startBtn">開始挑戰</button></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // Sandbox-safe storage wrapper
+  const memStore = Object.create(null);
+  const KEY_BEST = 'igamer_ai_memory_matrix_best';
+  const KEY_MUTE = 'igamer_ai_memory_matrix_mute';
+  function safeGet(key, fallback = '0') {
+    try {
+      const v = localStorage.getItem(key);
+      return v !== null ? v : (memStore[key] ?? fallback);
+    } catch (_) {
+      return memStore[key] ?? fallback;
+    }
+  }
+  function safeSet(key, val) {
+    const s = String(val);
+    memStore[key] = s;
+    try { localStorage.setItem(key, s); } catch (_) {}
+  }
+
+  let audioCtx = null;
+  let muted = safeGet(KEY_MUTE, '0') === '1';
+  const PENTA = [261.6, 293.7, 329.6, 392.0, 440.0, 523.3, 587.3, 659.3, 784.0];
+  function unlockAudio() {
+    try {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+    } catch (_) {}
+  }
+  function playTone(freq, dur = 0.16, type = 'sine', vol = 0.06) {
+    if (muted || !audioCtx) return;
+    try {
+      const t = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(vol, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + dur);
+    } catch (_) {}
+  }
+
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width;
+  const H = canvas.height;
+
+  const scoreEl = document.getElementById('scoreVal');
+  const bestEl = document.getElementById('bestVal');
+  const levelEl = document.getElementById('levelVal');
+  const gridEl = document.getElementById('gridVal');
+  const hpEl = document.getElementById('hpVal');
+  const modeBtn = document.getElementById('modeBtn');
+  const muteBtn = document.getElementById('muteBtn');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const restartBtn = document.getElementById('restartBtn');
+  const overlayEl = document.getElementById('overlay');
+  const dialogEl = document.getElementById('dialog');
+  const overlayTitleEl = document.getElementById('overlayTitle');
+  const overlayDescEl = document.getElementById('overlayDesc');
+  const startBtn = document.getElementById('startBtn');
+
+  const PREVENT_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', ' ']);
+  const pressedKeys = new Set();
+
+  let gameMode = 'ready'; // ready | playing | paused | gameover
+  let playStyle = 'sequence'; // sequence | spatial
+  let phase = 'memorize'; // memorize | input | levelup | retry
+  let score = 0;
+  let best = Number(safeGet(KEY_BEST, '0')) || 0;
+  let level = 1;
+  let lives = 3;
+  let gridSize = 3;
+  let sequence = [];
+  let userOrder = [];
+  let spatialSet = new Set();
+  let spatialFound = new Set();
+  let activeLitCell = -1;
+  let cellStates = []; // '', 'lit', 'ok', 'bad'
+  let cellTimers = [];
+  let showIdx = 0;
+  let showTimer = 0;
+  let showLitPhase = false;
+  let phaseDelay = 0;
+  let cursorRow = 0;
+  let cursorCol = 0;
+  let combo = 0;
+  let statusText = '';
+  let statusColor = '#38bdf8';
+  let lastTime = 0;
+
+  function updateMuteUI() {
+    muteBtn.textContent = muted ? '🔇' : '🔊';
+  }
+  updateMuteUI();
+  bestEl.textContent = best;
+
+  function syncHUD() {
+    scoreEl.textContent = score;
+    if (score > best) {
+      best = score;
+      bestEl.textContent = best;
+      safeSet(KEY_BEST, best);
+    }
+    levelEl.textContent = level;
+    gridEl.textContent = `${gridSize}×${gridSize}`;
+    hpEl.textContent = lives;
+  }
+
+  function setOverlay(visible, stateClass = '', title = '', desc = '', btnText = '開始挑戰') {
+    overlayEl.classList.toggle('hidden', !visible);
+    dialogEl.className = stateClass ? `dialog ${stateClass}` : 'dialog';
+    if (title) overlayTitleEl.textContent = title;
+    if (desc) overlayDescEl.textContent = desc;
+    if (btnText) startBtn.textContent = btnText;
+  }
+
+  function getGridLayout() {
+    const boardSize = 336;
+    const gap = gridSize >= 6 ? 7 : gridSize === 5 ? 8 : 10;
+    const cellSize = (boardSize - gap * (gridSize - 1)) / gridSize;
+    const startX = (W - boardSize) / 2;
+    const startY = 72;
+    return { boardSize, gap, cellSize, startX, startY };
+  }
+
+  function getGridSizeForLevel(lvl) {
+    if (lvl >= 10) return 6;
+    if (lvl >= 6) return 5;
+    if (lvl >= 3) return 4;
+    return 3;
+  }
+
+  function setupLevel(lvl, reusePattern = false) {
+    gridSize = getGridSizeForLevel(lvl);
+    const total = gridSize * gridSize;
+    cellStates = Array(total).fill('');
+    cellTimers = Array(total).fill(0);
+    if (cursorRow >= gridSize) cursorRow = gridSize - 1;
+    if (cursorCol >= gridSize) cursorCol = gridSize - 1;
+
+    if (!reusePattern) {
+      const targetLen = playStyle === 'sequence'
+        ? Math.min(12, 3 + Math.floor((lvl - 1) * 0.95))
+        : Math.min(Math.floor(total * 0.55), 3 + Math.floor((lvl - 1) * 0.9));
+      sequence = [];
+      spatialSet = new Set();
+      while (sequence.length < targetLen) {
+        const idx = Math.floor(Math.random() * total);
+        if (playStyle === 'spatial') {
+          if (!spatialSet.has(idx)) {
+            spatialSet.add(idx);
+            sequence.push(idx);
+          }
+        } else {
+          // Avoid immediate repeat on early levels for clarity
+          if (sequence.length === 0 || sequence[sequence.length - 1] !== idx || lvl >= 5) {
+            sequence.push(idx);
+          }
+        }
+      }
+    }
+
+    userOrder = [];
+    spatialFound = new Set();
+    activeLitCell = -1;
+    phase = 'memorize';
+    showIdx = 0;
+    showLitPhase = false;
+    showTimer = playStyle === 'spatial' ? Math.max(1.2, 2.2 - (lvl - 1) * 0.08) : 0.55;
+    statusText = playStyle === 'sequence' ? '記憶亮燈順序…' : '記住所有發光方塊…';
+    statusColor = '#fbbf24';
+    syncHUD();
+  }
+
+  function resetGame() {
+    score = 0;
+    level = 1;
+    lives = 3;
+    combo = 0;
+    cursorRow = 0;
+    cursorCol = 0;
+    pressedKeys.clear();
+    gameMode = 'playing';
+    setupLevel(level, false);
+    setOverlay(false);
+    pauseBtn.textContent = '暫停';
+    window.focus();
+  }
+
+  function togglePause() {
+    if (gameMode === 'playing') {
+      gameMode = 'paused';
+      pressedKeys.clear();
+      pauseBtn.textContent = '繼續';
+      setOverlay(true, 'paused', '遊戲已暫停', '點擊按鈕或按 [P]／[空白鍵] 繼續挑戰。', '繼續挑戰');
+    } else if (gameMode === 'paused') {
+      gameMode = 'playing';
+      pauseBtn.textContent = '暫停';
+      setOverlay(false);
+      window.focus();
+    }
+  }
+
+  function pauseForBlur() {
+    pressedKeys.clear();
+    if (gameMode === 'playing') {
+      gameMode = 'paused';
+      pauseBtn.textContent = '繼續';
+      setOverlay(true, 'paused', '遊戲已暫停', '視窗失焦自動暫停，點擊繼續。', '繼續挑戰');
+    }
+  }
+
+  function triggerCell(idx) {
+    if (gameMode !== 'playing' || phase !== 'input') return;
+    if (idx < 0 || idx >= gridSize * gridSize) return;
+
+    if (playStyle === 'sequence') {
+      const expected = sequence[userOrder.length];
+      if (idx === expected) {
+        userOrder.push(idx);
+        cellStates[idx] = 'ok';
+        cellTimers[idx] = 0.35;
+        playTone(PENTA[idx % PENTA.length], 0.14, 'triangle', 0.06);
+        if (userOrder.length === sequence.length) {
+          combo += 1;
+          const pts = 150 * level + combo * 40;
+          score += pts;
+          phase = 'levelup';
+          phaseDelay = 0.95;
+          statusText = `完美重現！+${pts} 分`;
+          statusColor = '#34d399';
+          playTone(523.3, 0.1, 'triangle', 0.06);
+          syncHUD();
+        }
+      } else {
+        handleMistake(idx);
+      }
+    } else {
+      if (spatialFound.has(idx)) return;
+      if (spatialSet.has(idx)) {
+        spatialFound.add(idx);
+        cellStates[idx] = 'ok';
+        cellTimers[idx] = 99;
+        playTone(PENTA[idx % PENTA.length], 0.14, 'triangle', 0.06);
+        if (spatialFound.size === spatialSet.size) {
+          combo += 1;
+          const pts = 140 * level + combo * 40;
+          score += pts;
+          phase = 'levelup';
+          phaseDelay = 0.95;
+          statusText = `全數命中！+${pts} 分`;
+          statusColor = '#34d399';
+          syncHUD();
+        }
+      } else {
+        handleMistake(idx);
+      }
+    }
+  }
+
+  function handleMistake(idx) {
+    lives -= 1;
+    combo = 0;
+    cellStates[idx] = 'bad';
+    cellTimers[idx] = 0.55;
+    playTone(165, 0.28, 'sawtooth', 0.075);
+    syncHUD();
+    if (lives <= 0) {
+      lives = 0;
+      gameMode = 'gameover';
+      syncHUD();
+      setOverlay(
+        true,
+        'gameover',
+        '記憶同步中斷',
+        `最終分數：${score} ｜ 最高關卡：第 ${level} 關（${gridSize}×${gridSize}）`,
+        '重新挑戰'
+      );
+    } else {
+      phase = 'retry';
+      phaseDelay = 0.85;
+      statusText = `誤差！剩餘 ${lives} 次機會，即將重播`;
+      statusColor = '#ef4444';
+    }
+  }
+
+  function canvasCellAt(e) {
+    const rect = canvas.getBoundingClientRect();
+    const mx = (e.clientX - rect.left) * (W / rect.width);
+    const my = (e.clientY - rect.top) * (H / rect.height);
+    const { gap, cellSize, startX, startY } = getGridLayout();
+    for (let r = 0; r < gridSize; r++) {
+      for (let c = 0; c < gridSize; c++) {
+        const cx = startX + c * (cellSize + gap);
+        const cy = startY + r * (cellSize + gap);
+        if (mx >= cx && mx <= cx + cellSize && my >= cy && my <= cy + cellSize) {
+          return { r, c, idx: r * gridSize + c };
+        }
+      }
+    }
+    return null;
+  }
+
+  window.addEventListener('pointerdown', () => {
+    unlockAudio();
+    window.focus();
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    const hit = canvasCellAt(e);
+    if (hit) {
+      cursorRow = hit.r;
+      cursorCol = hit.c;
+    }
+  });
+  canvas.addEventListener('pointerdown', (e) => {
+    const hit = canvasCellAt(e);
+    if (hit) {
+      cursorRow = hit.r;
+      cursorCol = hit.c;
+      triggerCell(hit.idx);
+    }
+  });
+  window.addEventListener('blur', pauseForBlur);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pauseForBlur();
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (PREVENT_KEYS.has(e.key) || PREVENT_KEYS.has(e.code)) {
+      e.preventDefault();
+    }
+    unlockAudio();
+    const code = e.code || e.key;
+    pressedKeys.add(code);
+    if (code === 'KeyR') {
+      resetGame();
+      return;
+    }
+    if (code === 'KeyP') {
+      if (gameMode === 'playing' || gameMode === 'paused') togglePause();
+      return;
+    }
+    if (gameMode !== 'playing') {
+      if (code === 'Space' || code === 'Enter') {
+        if (gameMode === 'paused') togglePause();
+        else resetGame();
+      }
+      return;
+    }
+
+    if (code === 'ArrowLeft' || code === 'KeyA') cursorCol = (cursorCol + gridSize - 1) % gridSize;
+    else if (code === 'ArrowRight' || code === 'KeyD') cursorCol = (cursorCol + 1) % gridSize;
+    else if (code === 'ArrowUp' || code === 'KeyW') cursorRow = (cursorRow + gridSize - 1) % gridSize;
+    else if (code === 'ArrowDown' || code === 'KeyS') cursorRow = (cursorRow + 1) % gridSize;
+    else if (code === 'Space' || code === 'Enter') {
+      triggerCell(cursorRow * gridSize + cursorCol);
+    }
+  });
+  window.addEventListener('keyup', (e) => {
+    pressedKeys.delete(e.code || e.key);
+  });
+
+  modeBtn.addEventListener('click', () => {
+    playStyle = playStyle === 'sequence' ? 'spatial' : 'sequence';
+    modeBtn.textContent = playStyle === 'sequence' ? '模式：順序重現' : '模式：空間矩陣';
+    if (gameMode === 'playing' || gameMode === 'paused') {
+      resetGame();
+    }
+    window.focus();
+  });
+  muteBtn.addEventListener('click', () => {
+    unlockAudio();
+    muted = !muted;
+    safeSet(KEY_MUTE, muted ? '1' : '0');
+    updateMuteUI();
+    window.focus();
+  });
+  pauseBtn.addEventListener('click', togglePause);
+  restartBtn.addEventListener('click', resetGame);
+  startBtn.addEventListener('click', () => {
+    unlockAudio();
+    if (gameMode === 'paused') togglePause();
+    else resetGame();
+  });
+
+  function update(dt) {
+    for (let i = 0; i < cellTimers.length; i++) {
+      if (cellTimers[i] > 0 && cellTimers[i] < 50) {
+        cellTimers[i] -= dt;
+        if (cellTimers[i] <= 0) {
+          cellTimers[i] = 0;
+          if (cellStates[i] === 'ok' || cellStates[i] === 'bad') cellStates[i] = '';
+        }
+      }
+    }
+
+    if (gameMode !== 'playing') return;
+
+    if (phase === 'memorize') {
+      showTimer -= dt;
+      if (playStyle === 'spatial') {
+        if (showTimer <= 0) {
+          phase = 'input';
+          statusText = `請找出 ${spatialSet.size} 個發光方塊`;
+          statusColor = '#38bdf8';
+        }
+      } else {
+        if (showTimer <= 0) {
+          if (!showLitPhase) {
+            if (showIdx >= sequence.length) {
+              activeLitCell = -1;
+              phase = 'input';
+              statusText = `輪到你！依序重現 ${sequence.length} 格`;
+              statusColor = '#38bdf8';
+            } else {
+              activeLitCell = sequence[showIdx];
+              showLitPhase = true;
+              showTimer = Math.max(0.32, 0.56 - level * 0.02);
+              playTone(PENTA[activeLitCell % PENTA.length], showTimer * 0.85, 'sine', 0.055);
+            }
+          } else {
+            activeLitCell = -1;
+            showLitPhase = false;
+            showIdx += 1;
+            showTimer = Math.max(0.14, 0.24 - level * 0.01);
+          }
+        }
+      }
+    } else if (phase === 'levelup') {
+      phaseDelay -= dt;
+      if (phaseDelay <= 0) {
+        level += 1;
+        setupLevel(level, false);
+      }
+    } else if (phase === 'retry') {
+      phaseDelay -= dt;
+      if (phaseDelay <= 0) {
+        setupLevel(level, true);
+      }
+    }
+  }
+
+  function draw() {
+    ctx.fillStyle = '#0b111d';
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle radial backdrop
+    const bgGlow = ctx.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, 340);
+    bgGlow.addColorStop(0, 'rgba(56, 189, 248, 0.08)');
+    bgGlow.addColorStop(1, 'rgba(11, 17, 29, 0)');
+    ctx.fillStyle = bgGlow;
+    ctx.fillRect(0, 0, W, H);
+
+    // Header status line inside canvas
+    ctx.fillStyle = statusColor;
+    ctx.font = 'bold 17px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(statusText || '準備挑戰賽博記憶矩陣', W / 2, 36);
+
+    // Progress pips
+    const totalSteps = sequence.length;
+    const doneSteps = playStyle === 'sequence' ? userOrder.length : spatialFound.size;
+    if (totalSteps > 0) {
+      const pipW = 18;
+      const pipGap = 6;
+      const rowW = totalSteps * pipW + (totalSteps - 1) * pipGap;
+      const px = (W - rowW) / 2;
+      for (let i = 0; i < totalSteps; i++) {
+        ctx.fillStyle = i < doneSteps ? '#34d399' : '#1f2937';
+        ctx.strokeStyle = i < doneSteps ? '#34d399' : '#475569';
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(px + i * (pipW + pipGap), 48, pipW, 8);
+        ctx.strokeRect(px + i * (pipW + pipGap), 48, pipW, 8);
+      }
+    }
+
+    // Matrix Grid
+    const { gap, cellSize, startX, startY } = getGridLayout();
+    for (let r = 0; r < gridSize; r++) {
+      for (let c = 0; c < gridSize; c++) {
+        const idx = r * gridSize + c;
+        const x = startX + c * (cellSize + gap);
+        const y = startY + r * (cellSize + gap);
+
+        const isSeqLit = phase === 'memorize' && playStyle === 'sequence' && activeLitCell === idx;
+        const isSpatialLit = phase === 'memorize' && playStyle === 'spatial' && spatialSet.has(idx);
+        const st = cellStates[idx];
+        const isCursor = gameMode === 'playing' && r === cursorRow && c === cursorCol;
+
+        let fill = '#162032';
+        let stroke = '#2c3d55';
+        let glowColor = '';
+
+        if (isSeqLit || isSpatialLit) {
+          fill = '#38bdf8';
+          stroke = '#bae6fd';
+          glowColor = 'rgba(56, 189, 248, 0.55)';
+        } else if (st === 'ok') {
+          fill = '#10b981';
+          stroke = '#6ee7b7';
+          glowColor = 'rgba(52, 211, 153, 0.45)';
+        } else if (st === 'bad') {
+          fill = '#ef4444';
+          stroke = '#fca5a5';
+          glowColor = 'rgba(239, 68, 68, 0.45)';
+        }
+
+        ctx.save();
+        if (glowColor) {
+          ctx.shadowColor = glowColor;
+          ctx.shadowBlur = 18;
+        }
+        ctx.fillStyle = fill;
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(x, y, cellSize, cellSize, 10);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        // Sequence number badge during memorize
+        if (isSeqLit) {
+          ctx.save();
+          ctx.fillStyle = '#0f172a';
+          ctx.font = `bold ${Math.max(18, Math.round(cellSize * 0.34))}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(String(showIdx + 1), x + cellSize / 2, y + cellSize / 2 + 1);
+          ctx.restore();
+        }
+
+        // Keyboard/Hover focus frame
+        if (isCursor && phase === 'input') {
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.roundRect(x - 2, y - 2, cellSize + 4, cellSize + 4, 12);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Bottom hint bar
+    ctx.fillStyle = '#64748b';
+    ctx.font = '12px sans-serif';
+    ctx.textAlign = 'center';
+    const modeLabel = playStyle === 'sequence' ? '順序重現模式（依序記住數字光格）' : '空間矩陣模式（不限順序找出所有光格）';
+    ctx.fillText(`${modeLabel} ｜ 連勝加成：x${Math.min(5, 1 + Math.floor(combo / 2))}`, W / 2, H - 14);
+  }
+
+  function loop(ts) {
+    const dt = lastTime ? Math.min(0.05, (ts - lastTime) / 1000) : 0;
+    lastTime = ts;
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  // Initialize default grid dimensions cleanly before start
+  setupLevel(1, false);
+  gameMode = 'ready';
+  syncHUD();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

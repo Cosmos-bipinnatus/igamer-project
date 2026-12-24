@@ -103,7 +103,11 @@ flowchart TB
   * [templates/admin/base_site.html](templates/admin/base_site.html)、[templates/admin/includes/ig_ai_widget.html](templates/admin/includes/ig_ai_widget.html)、[templates/admin/login.html](templates/admin/login.html)、[templates/admin/change_list.html](templates/admin/change_list.html)、[templates/admin/change_form.html](templates/admin/change_form.html)、[templates/admin/dashboard.html](templates/admin/dashboard.html)、[games/templatetags/ig_admin_tags.py](games/templatetags/ig_admin_tags.py)、[static/admin_shell.css](static/admin_shell.css)、[static/admin_shell.js](static/admin_shell.js)、[static/dashboard.css](static/dashboard.css)、[static/dashboard.js](static/dashboard.js)：構成統一無側欄後台殼層（5 分頁 Top Bar、亮暗主題變數、單列下拉篩選、標頭新增鈕）、100% 全寬分析工作台（6 張 Chart.js 圖表與全數值表降級），以及右下角浮動／右靠分割 AI 助手（獨立懸浮歷史／設定彈窗、近期 5 筆對話與純 DOM 安全 Markdown）。
 * **內嵌 HTML5 遊戲資源與規格 (`games_assets/`)**
   * [games_assets/catalog.json](games_assets/catalog.json)、[games_assets/GAME_CONTRACT.md](games_assets/GAME_CONTRACT.md)、[games_assets/THIRD_PARTY_NOTICES.md](games_assets/THIRD_PARTY_NOTICES.md)：遊戲目錄單一真相來源、標準化開發與 AI／開源匯入合約、第三方開源授權清冊。
-  * [games_assets/2048.html](games_assets/2048.html)、[games_assets/ice_and_fire.html](games_assets/ice_and_fire.html)、[games_assets/rolling_ball.html](games_assets/rolling_ball.html)：各自獨立運行、符合沙盒與合約規範的單頁 HTML5 遊戲。
+  * 目錄共收錄 **14 款遊戲（12 款可玩 HTML5 + 2 款僅預覽）**：
+    * 原生可玩（3 款）：[games_assets/2048.html](games_assets/2048.html)、[games_assets/ice_and_fire.html](games_assets/ice_and_fire.html)、[games_assets/rolling_ball.html](games_assets/rolling_ball.html)
+    * MIT 開源改寫（4 款）：[games_assets/oss_snake.html](games_assets/oss_snake.html)、[games_assets/oss_tetris.html](games_assets/oss_tetris.html)、[games_assets/oss_minesweeper.html](games_assets/oss_minesweeper.html)、[games_assets/oss_asteroids.html](games_assets/oss_asteroids.html)
+    * AI 原創生成（5 款）：[games_assets/ai_neon_shooter.html](games_assets/ai_neon_shooter.html)、[games_assets/ai_tactical_range.html](games_assets/ai_tactical_range.html)、[games_assets/ai_memory_matrix.html](games_assets/ai_memory_matrix.html)、[games_assets/ai_dual_pong.html](games_assets/ai_dual_pong.html)、[games_assets/ai_brick_breaker.html](games_assets/ai_brick_breaker.html)
+    * 僅預覽展示（2 款）：`special_ops_crossfire`、`cyber_sphere_3d`
 
 ### 4. 資料模型關聯 (ER Diagram)
 

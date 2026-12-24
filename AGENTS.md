@@ -156,7 +156,7 @@ node --check static/dashboard.js
 ### A. 建議保留的本地測試資料（SQLite 開發庫）
 為加速本機介面檢視與自動化驗收，建議在本地 `db.sqlite3`（已列於 `.gitignore`，**勿提交**）固定維護以下測資：
 * **帳號矩陣**：1 組 superuser（完整 5 分頁）、1 組僅有 `games.view_game` 的受限 staff（驗證細粒度權限隱藏）、1 組已滿 18 歲會員與 1 組未滿 12 歲會員（驗證三層年齡分級 `200` / `403`）。
-* **遊戲資料**：執行 `manage.py seed_games`（5 款：3 款可玩白名單 + 2 款僅預覽）。
+* **遊戲資料**：執行 `manage.py seed_games`（14 款：12 款可玩白名單［3 原生 + 4 MIT 開源改寫 + 5 AI 原創］+ 2 款僅預覽）。
 * **行為事件與回饋樣本**：各建立至少 2 筆 `UIEvent`（涵蓋 `peer_test` 與 `self_test`、`page_view` 與 `button_click`/`form_invalid`）及 2 筆 `Feedback`（`like` 與 `dislike`，可含模擬個資字串如 `test@example.com` 以驗證遮罩）。
 
 ### B. 雙資料庫環境測試準則（本地 SQLite vs 正式 Neon PostgreSQL）

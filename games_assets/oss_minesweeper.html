@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<!--
+  Open-Source Adapted: Classic Minesweeper (經典踩地雷)
+  Original Project: jsminesweeper
+  Original Author: Ayman Bagabas
+  License: MIT License (Copyright (c) Ayman Bagabas)
+  Source: https://github.com/aymanbagabas/jsminesweeper
+  Adaptations for i-Gamer:
+    - Consolidated into a single self-contained UTF-8 HTML5 Canvas file with zero external dependencies.
+    - i-Gamer dark theme (#0f141c / #18202c / #38bdf8) with responsive 500px iframe layout.
+    - Added 3 difficulty boards tuned for landscape iframe height, safe first click, chording, flag mode toggle, and keyboard cursor support.
+    - Sandbox-safe storage wrapper for per-difficulty best times, preventDefault, blur/visibilitychange timer pause, and Web Audio SFX.
+-->
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>經典踩地雷 - Classic Minesweeper</title>
+<style>
+  :root {
+    --bg: #0f141c;
+    --surface: #18202c;
+    --surface-2: #1f2937;
+    --border: #374151;
+    --accent: #38bdf8;
+    --text: #f3f4f6;
+    --muted: #9ca3af;
+    --good: #34d399;
+    --warn: #fbbf24;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .shell {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .hud {
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 6px 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-size: 13px;
+  }
+  .hud-stats {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    font-weight: 600;
+  }
+  .stat { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+  .stat strong { color: var(--accent); font-variant-numeric: tabular-nums; }
+  .stat.mines strong { color: var(--danger); }
+  .stat.best strong { color: var(--warn); }
+  .hud-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .hud-select, .hud-btn {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px 9px;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: border-color 0.15s, color 0.15s, background 0.15s;
+  }
+  .hud-btn:hover, .hud-select:hover { border-color: var(--accent); color: var(--accent); }
+  .hud-btn.active {
+    background: rgba(251, 191, 36, 0.18);
+    border-color: var(--warn);
+    color: var(--warn);
+  }
+  .stage {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  canvas {
+    max-width: 100%;
+    max-height: 100%;
+    display: block;
+    background: #0b111b;
+    border: 2px solid #2a3a52;
+    border-radius: 10px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    cursor: pointer;
+  }
+  .hint-bar {
+    font-size: 11px;
+    color: var(--muted);
+    text-align: center;
+    line-height: 1.2;
+  }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(15, 20, 28, 0.72);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    padding: 16px;
+  }
+  .overlay.hidden { display: none; }
+  .dialog {
+    text-align: center;
+    padding: 18px 26px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    max-width: 340px;
+    width: 100%;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  }
+  .dialog h2 { font-size: 22px; margin-bottom: 6px; color: var(--good); }
+  .dialog.lost h2 { color: var(--danger); }
+  .dialog.paused h2 { color: var(--warn); }
+  .dialog p { font-size: 13px; color: var(--muted); margin-bottom: 14px; line-height: 1.5; }
+  .btn-primary {
+    background: var(--accent);
+    color: #0f141c;
+    border: none;
+    border-radius: 9px;
+    padding: 9px 22px;
+    font-weight: 700;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .btn-primary:hover { filter: brightness(1.08); }
+  @media (max-width: 640px) {
+    .shell { padding: 6px 8px; gap: 5px; }
+    .hud { padding: 5px 8px; font-size: 12px; }
+    .hint-bar { font-size: 10px; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="hud">
+    <div class="hud-stats">
+      <span class="stat mines">💣 剩餘 <strong id="minesVal">10</strong></span>
+      <span class="stat">⏱ <strong id="timeVal">0s</strong></span>
+      <span class="stat best">🏆 最佳 <strong id="bestVal">—</strong></span>
+    </div>
+    <div class="hud-actions">
+      <select id="diffSelect" class="hud-select" aria-label="選擇難度">
+        <option value="easy">初級 9×9 (10雷)</option>
+        <option value="medium">中級 16×12 (28雷)</option>
+        <option value="hard">高級 20×14 (50雷)</option>
+      </select>
+      <button type="button" class="hud-btn" id="flagModeBtn" title="點擊切換插旗模式">🚩 插旗模式</button>
+      <button type="button" class="hud-btn" id="muteBtn" aria-label="切換音效">🔊</button>
+      <button type="button" class="hud-btn" id="restartBtn">↻ 重開</button>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <canvas id="gameCanvas" width="360" height="360" aria-label="經典踩地雷遊戲盤面"></canvas>
+    <div id="overlay" class="overlay hidden">
+      <div id="dialog" class="dialog">
+        <h2 id="overlayTitle">恭喜過關！</h2>
+        <p id="overlayDesc"></p>
+        <button type="button" class="btn-primary" id="overlayBtn">再玩一局</button>
+      </div>
+    </div>
+  </main>
+
+  <div class="hint-bar">左鍵翻開 ・ 右鍵插旗（或開啟上方插旗模式） ・ 點已翻開數字可快展開 ・ 鍵盤 ↑↓←→ 移動 / [空白鍵] 翻開 / [F] 插旗 / [R] 重開</div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // Sandbox-safe storage wrapper
+  const memStore = Object.create(null);
+  const STORAGE_MUTE = 'igamer_oss_minesweeper_mute';
+  function safeGet(key, fallback = '') {
+    try {
+      const v = localStorage.getItem(key);
+      return v !== null ? v : (memStore[key] ?? fallback);
+    } catch (_) {
+      return memStore[key] ?? fallback;
+    }
+  }
+  function safeSet(key, val) {
+    const s = String(val);
+    memStore[key] = s;
+    try { localStorage.setItem(key, s); } catch (_) {}
+  }
+
+  // Optional Web Audio synth SFX
+  let audioCtx = null;
+  let muted = safeGet(STORAGE_MUTE, '0') === '1';
+  function unlockAudio() {
+    try {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+    } catch (_) {}
+  }
+  function tone(freq, endFreq, dur, type = 'sine', vol = 0.06) {
+    if (muted || !audioCtx) return;
+    try {
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + dur);
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + dur);
+    } catch (_) {}
+  }
+
+  const DIFFS = {
+    easy:   { cols: 9,  rows: 9,  mines: 10 },
+    medium: { cols: 16, rows: 12, mines: 28 },
+    hard:   { cols: 20, rows: 14, mines: 50 },
+  };
+  const NUM_COLORS = {
+    1: '#38bdf8',
+    2: '#34d399',
+    3: '#f87171',
+    4: '#a78bfa',
+    5: '#fbbf24',
+    6: '#2dd4bf',
+    7: '#e5e7eb',
+    8: '#9ca3af',
+  };
+  const PREVENT_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', ' ']);
+
+  const stageEl = document.getElementById('stage');
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const minesEl = document.getElementById('minesVal');
+  const timeEl = document.getElementById('timeVal');
+  const bestEl = document.getElementById('bestVal');
+  const diffSelect = document.getElementById('diffSelect');
+  const flagModeBtn = document.getElementById('flagModeBtn');
+  const muteBtn = document.getElementById('muteBtn');
+  const restartBtn = document.getElementById('restartBtn');
+  const overlayEl = document.getElementById('overlay');
+  const dialogEl = document.getElementById('dialog');
+  const overlayTitleEl = document.getElementById('overlayTitle');
+  const overlayDescEl = document.getElementById('overlayDesc');
+  const overlayBtn = document.getElementById('overlayBtn');
+
+  let diffKey = 'easy';
+  let cols = DIFFS.easy.cols;
+  let rows = DIFFS.easy.rows;
+  let totalMines = DIFFS.easy.mines;
+  let cellSize = 38;
+  let grid = [];
+  let mode = 'ready'; // 'ready' | 'playing' | 'paused' | 'won' | 'lost'
+  let minesPlaced = false;
+  let flagCount = 0;
+  let revealedCount = 0;
+  let elapsed = 0;
+  let flagMode = false;
+  let hover = { x: -1, y: -1 };
+  let cursor = { x: 0, y: 0 };
+  let showCursor = false;
+  let lastTime = 0;
+  let boomCell = null;
+  const pressedKeys = new Set();
+
+  function syncMuteUI() {
+    muteBtn.textContent = muted ? '🔇' : '🔊';
+  }
+  syncMuteUI();
+
+  function bestKey() {
+    return 'igamer_oss_minesweeper_best_' + diffKey;
+  }
+
+  function updateHUD() {
+    minesEl.textContent = Math.max(0, totalMines - flagCount);
+    timeEl.textContent = Math.floor(elapsed) + 's';
+    const b = safeGet(bestKey(), '');
+    bestEl.textContent = b ? b + 's' : '—';
+  }
+
+  function setOverlay(visible, cls = '', title = '', desc = '', btnText = '再玩一局') {
+    overlayEl.classList.toggle('hidden', !visible);
+    dialogEl.className = 'dialog' + (cls ? ' ' + cls : '');
+    if (title) overlayTitleEl.textContent = title;
+    if (desc) overlayDescEl.textContent = desc;
+    if (btnText) overlayBtn.textContent = btnText;
+  }
+
+  function resizeCanvas() {
+    const availW = Math.max(200, stageEl.clientWidth - 8);
+    const availH = Math.max(180, stageEl.clientHeight - 8);
+    cellSize = Math.floor(Math.min(availW / cols, availH / rows, 44));
+    cellSize = Math.max(16, cellSize);
+    canvas.width = cols * cellSize;
+    canvas.height = rows * cellSize;
+    draw();
+  }
+
+  function createEmptyGrid() {
+    grid = Array.from({ length: rows }, () =>
+      Array.from({ length: cols }, () => ({
+        mine: false,
+        revealed: false,
+        flagged: false,
+        adj: 0,
+      }))
+    );
+  }
+
+  function inBounds(x, y) {
+    return x >= 0 && x < cols && y >= 0 && y < rows;
+  }
+
+  function placeMines(safeX, safeY) {
+    const candidates = [];
+    for (let y = 0; y < rows; y += 1) {
+      for (let x = 0; x < cols; x += 1) {
+        if (Math.abs(x - safeX) <= 1 && Math.abs(y - safeY) <= 1) continue;
+        candidates.push({ x, y });
+      }
+    }
+    // Fisher-Yates shuffle
+    for (let i = candidates.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = candidates[i];
+      candidates[i] = candidates[j];
+      candidates[j] = tmp;
+    }
+    for (let i = 0; i < totalMines && i < candidates.length; i += 1) {
+      const c = candidates[i];
+      grid[c.y][c.x].mine = true;
+    }
+    for (let y = 0; y < rows; y += 1) {
+      for (let x = 0; x < cols; x += 1) {
+        let count = 0;
+        for (let dy = -1; dy <= 1; dy += 1) {
+          for (let dx = -1; dx <= 1; dx += 1) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = x + dx;
+            const ny = y + dy;
+            if (inBounds(nx, ny) && grid[ny][nx].mine) count += 1;
+          }
+        }
+        grid[y][x].adj = count;
+      }
+    }
+    minesPlaced = true;
+  }
+
+  function resetGame() {
+    const cfg = DIFFS[diffKey] || DIFFS.easy;
+    cols = cfg.cols;
+    rows = cfg.rows;
+    totalMines = cfg.mines;
+    createEmptyGrid();
+    minesPlaced = false;
+    flagCount = 0;
+    revealedCount = 0;
+    elapsed = 0;
+    boomCell = null;
+    cursor = { x: Math.floor(cols / 2), y: Math.floor(rows / 2) };
+    mode = 'ready';
+    pressedKeys.clear();
+    setOverlay(false);
+    updateHUD();
+    resizeCanvas();
+  }
+
+  function pauseForBlur() {
+    pressedKeys.clear();
+    if (mode === 'playing') {
+      mode = 'paused';
+      setOverlay(true, 'paused', '遊戲已暫停', '計時已暫停，點擊繼續按鈕恢復遊戲。', '繼續遊戲');
+    }
+  }
+
+  function checkVictory() {
+    if (revealedCount === cols * rows - totalMines) {
+      mode = 'won';
+      // Auto-flag remaining mines
+      for (let y = 0; y < rows; y += 1) {
+        for (let x = 0; x < cols; x += 1) {
+          if (grid[y][x].mine && !grid[y][x].flagged) {
+            grid[y][x].flagged = true;
+            flagCount += 1;
+          }
+        }
+      }
+      const sec = Math.max(1, Math.floor(elapsed));
+      const prevBest = Number(safeGet(bestKey(), '0')) || 0;
+      const isRecord = prevBest === 0 || sec < prevBest;
+      if (isRecord) safeSet(bestKey(), sec);
+      tone(523, 1046, 0.35, 'triangle', 0.09);
+      updateHUD();
+      setOverlay(
+        true,
+        '',
+        '掃雷成功！',
+        `耗時 ${sec} 秒${isRecord ? '（刷新最佳紀錄！）' : ''}，所有地雷已標記完成。`,
+        '再玩一局'
+      );
+    }
+  }
+
+  function revealCell(x, y) {
+    if (!inBounds(x, y)) return;
+    if (mode === 'won' || mode === 'lost' || mode === 'paused') return;
+
+    const cell = grid[y][x];
+    if (cell.flagged) return;
+
+    if (!minesPlaced) {
+      placeMines(x, y);
+      mode = 'playing';
+    }
+
+    if (cell.revealed) {
+      // Chording: if surrounding flags match adj count, open unflagged neighbors
+      if (cell.adj > 0) {
+        let adjFlags = 0;
+        for (let dy = -1; dy <= 1; dy += 1) {
+          for (let dx = -1; dx <= 1; dx += 1) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (inBounds(nx, ny) && grid[ny][nx].flagged) adjFlags += 1;
+          }
+        }
+        if (adjFlags === cell.adj) {
+          for (let dy = -1; dy <= 1; dy += 1) {
+            for (let dx = -1; dx <= 1; dx += 1) {
+              const nx = x + dx;
+              const ny = y + dy;
+              if (inBounds(nx, ny) && !grid[ny][nx].revealed && !grid[ny][nx].flagged) {
+                revealCell(nx, ny);
+                if (mode === 'lost') return;
+              }
+            }
+          }
+        }
+      }
+      return;
+    }
+
+    if (cell.mine) {
+      cell.revealed = true;
+      boomCell = { x, y };
+      mode = 'lost';
+      for (let ry = 0; ry < rows; ry += 1) {
+        for (let rx = 0; rx < cols; rx += 1) {
+          if (grid[ry][rx].mine) grid[ry][rx].revealed = true;
+        }
+      }
+      tone(190, 55, 0.35, 'sawtooth', 0.09);
+      updateHUD();
+      setOverlay(true, 'lost', '踩到地雷了！', `已翻開 ${revealedCount} 格，再挑戰一次吧。`, '重新開始');
+      draw();
+      return;
+    }
+
+    // Iterative BFS flood-fill for 0-adjacent cells
+    const stack = [{ x, y }];
+    let opened = 0;
+    while (stack.length > 0) {
+      const cur = stack.pop();
+      const target = grid[cur.y][cur.x];
+      if (target.revealed || target.flagged || target.mine) continue;
+      target.revealed = true;
+      revealedCount += 1;
+      opened += 1;
+      if (target.adj === 0) {
+        for (let dy = -1; dy <= 1; dy += 1) {
+          for (let dx = -1; dx <= 1; dx += 1) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = cur.x + dx;
+            const ny = cur.y + dy;
+            if (inBounds(nx, ny) && !grid[ny][nx].revealed && !grid[ny][nx].flagged) {
+              stack.push({ x: nx, y: ny });
+            }
+          }
+        }
+      }
+    }
+    if (opened > 0) {
+      tone(opened > 1 ? 520 : 420, opened > 1 ? 680 : 470, 0.06, 'sine', 0.05);
+    }
+    checkVictory();
+    updateHUD();
+    draw();
+  }
+
+  function toggleFlag(x, y) {
+    if (!inBounds(x, y)) return;
+    if (mode === 'won' || mode === 'lost' || mode === 'paused') return;
+    const cell = grid[y][x];
+    if (cell.revealed) return;
+    cell.flagged = !cell.flagged;
+    flagCount += cell.flagged ? 1 : -1;
+    tone(cell.flagged ? 640 : 360, cell.flagged ? 780 : 280, 0.06, 'triangle', 0.05);
+    updateHUD();
+    draw();
+  }
+
+  function getCellFromEvent(e) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const x = Math.floor(((e.clientX - rect.left) * scaleX) / cellSize);
+    const y = Math.floor(((e.clientY - rect.top) * scaleY) / cellSize);
+    return inBounds(x, y) ? { x, y } : null;
+  }
+
+  function drawFlag(cx, cy, s) {
+    ctx.save();
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = Math.max(1.5, s * 0.07);
+    ctx.beginPath();
+    ctx.moveTo(cx - s * 0.12, cy + s * 0.28);
+    ctx.lineTo(cx - s * 0.12, cy - s * 0.26);
+    ctx.stroke();
+
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.moveTo(cx - s * 0.12, cy - s * 0.26);
+    ctx.lineTo(cx + s * 0.28, cy - s * 0.1);
+    ctx.lineTo(cx - s * 0.12, cy + s * 0.06);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(cx - s * 0.26, cy + s * 0.24, s * 0.34, Math.max(2, s * 0.07));
+    ctx.restore();
+  }
+
+  function drawMine(cx, cy, s, exploded) {
+    ctx.save();
+    if (exploded) {
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(cx - s / 2 + 1, cy - s / 2 + 1, s - 2, s - 2);
+    }
+    const r = s * 0.22;
+    ctx.strokeStyle = exploded ? '#fef2f2' : '#94a3b8';
+    ctx.lineWidth = Math.max(1.5, s * 0.065);
+    for (let i = 0; i < 4; i += 1) {
+      const a = (Math.PI * i) / 4;
+      ctx.beginPath();
+      ctx.moveTo(cx - Math.cos(a) * r * 1.45, cy - Math.sin(a) * r * 1.45);
+      ctx.lineTo(cx + Math.cos(a) * r * 1.45, cy + Math.sin(a) * r * 1.45);
+      ctx.stroke();
+    }
+    ctx.fillStyle = exploded ? '#111827' : '#e2e8f0';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(cx - r * 0.3, cy - r * 0.3, r * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function draw() {
+    const s = cellSize;
+    ctx.fillStyle = '#0b111b';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 ${Math.max(11, Math.floor(s * 0.52))}px 'Segoe UI', sans-serif`;
+
+    for (let y = 0; y < rows; y += 1) {
+      for (let x = 0; x < cols; x += 1) {
+        const cell = grid[y][x];
+        const px = x * s;
+        const py = y * s;
+        const cx = px + s / 2;
+        const cy = py + s / 2;
+
+        if (!cell.revealed) {
+          const isHover = hover.x === x && hover.y === y;
+          ctx.fillStyle = isHover ? '#293548' : '#1e293b';
+          ctx.fillRect(px + 1, py + 1, s - 2, s - 2);
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.2)';
+          ctx.fillRect(px + 1, py + 1, s - 2, 2);
+          ctx.fillRect(px + 1, py + 1, 2, s - 2);
+          if (cell.flagged) {
+            drawFlag(cx, cy, s);
+          }
+        } else {
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(px + 1, py + 1, s - 2, s - 2);
+          ctx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(px + 0.5, py + 0.5, s - 1, s - 1);
+
+          if (cell.mine) {
+            const exploded = boomCell && boomCell.x === x && boomCell.y === y;
+            drawMine(cx, cy, s, exploded);
+          } else if (cell.adj > 0) {
+            ctx.fillStyle = NUM_COLORS[cell.adj] || '#f3f4f6';
+            ctx.fillText(String(cell.adj), cx, cy + 1);
+          }
+        }
+
+        if (showCursor && cursor.x === x && cursor.y === y) {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(px + 2, py + 2, s - 4, s - 4);
+        }
+      }
+    }
+  }
+
+  function loop(ts) {
+    const dt = lastTime ? Math.min(0.05, (ts - lastTime) / 1000) : 0;
+    lastTime = ts;
+    if (mode === 'playing') {
+      const prevSec = Math.floor(elapsed);
+      elapsed += dt;
+      if (Math.floor(elapsed) !== prevSec) {
+        timeEl.textContent = Math.floor(elapsed) + 's';
+      }
+    }
+    requestAnimationFrame(loop);
+  }
+
+  // Pointer & mouse events
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('mousemove', (e) => {
+    const c = getCellFromEvent(e);
+    hover = c || { x: -1, y: -1 };
+    showCursor = false;
+    draw();
+  });
+  canvas.addEventListener('mouseleave', () => {
+    hover = { x: -1, y: -1 };
+    draw();
+  });
+  canvas.addEventListener('mousedown', (e) => {
+    window.focus();
+    unlockAudio();
+    const c = getCellFromEvent(e);
+    if (!c) return;
+    cursor = { x: c.x, y: c.y };
+    if (e.button === 2) {
+      toggleFlag(c.x, c.y);
+    } else if (e.button === 1) {
+      e.preventDefault();
+      revealCell(c.x, c.y);
+    } else if (e.button === 0) {
+      if (flagMode) toggleFlag(c.x, c.y);
+      else revealCell(c.x, c.y);
+    }
+  });
+
+  // Focus, blur, visibilitychange & keyboard controls
+  window.addEventListener('pointerdown', () => {
+    window.focus();
+    unlockAudio();
+  });
+  window.addEventListener('blur', pauseForBlur);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pauseForBlur();
+  });
+  window.addEventListener('resize', resizeCanvas);
+
+  window.addEventListener('keydown', (e) => {
+    if (PREVENT_KEYS.has(e.key) || PREVENT_KEYS.has(e.code)) {
+      e.preventDefault();
+    }
+    const code = e.code || e.key;
+    pressedKeys.add(code);
+    unlockAudio();
+
+    if (code === 'KeyR') {
+      resetGame();
+      return;
+    }
+    if (mode === 'paused' && code === 'Space') {
+      mode = 'playing';
+      setOverlay(false);
+      return;
+    }
+
+    let moved = false;
+    if (code === 'ArrowUp' || code === 'KeyW') {
+      cursor.y = (cursor.y - 1 + rows) % rows; moved = true;
+    } else if (code === 'ArrowDown' || code === 'KeyS') {
+      cursor.y = (cursor.y + 1) % rows; moved = true;
+    } else if (code === 'ArrowLeft' || code === 'KeyA') {
+      cursor.x = (cursor.x - 1 + cols) % cols; moved = true;
+    } else if (code === 'ArrowRight' || code === 'KeyD') {
+      cursor.x = (cursor.x + 1) % cols; moved = true;
+    }
+    if (moved) {
+      showCursor = true;
+      draw();
+      return;
+    }
+
+    if (code === 'Space' || code === 'Enter') {
+      if (mode === 'won' || mode === 'lost') resetGame();
+      else revealCell(cursor.x, cursor.y);
+    } else if (code === 'KeyF') {
+      toggleFlag(cursor.x, cursor.y);
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    pressedKeys.delete(e.code || e.key);
+  });
+
+  diffSelect.addEventListener('change', () => {
+    diffKey = diffSelect.value;
+    resetGame();
+    window.focus();
+  });
+  flagModeBtn.addEventListener('click', () => {
+    flagMode = !flagMode;
+    flagModeBtn.classList.toggle('active', flagMode);
+    flagModeBtn.textContent = flagMode ? '🚩 插旗中' : '🚩 插旗模式';
+    window.focus();
+  });
+  muteBtn.addEventListener('click', () => {
+    muted = !muted;
+    safeSet(STORAGE_MUTE, muted ? '1' : '0');
+    syncMuteUI();
+  });
+  restartBtn.addEventListener('click', () => {
+    resetGame();
+    window.focus();
+  });
+  overlayBtn.addEventListener('click', () => {
+    if (mode === 'paused') {
+      mode = 'playing';
+      setOverlay(false);
+    } else {
+      resetGame();
+    }
+    window.focus();
+  });
+
+  resetGame();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

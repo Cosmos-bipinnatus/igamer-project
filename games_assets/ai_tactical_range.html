@@ -1,0 +1,1048 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>暗影特勤：靶場突擊 - Shadow Ops Range</title>
+<style>
+  :root {
+    --bg: #0f141c;
+    --surface: #18202c;
+    --surface-2: #1f2937;
+    --border: #374151;
+    --accent: #38bdf8;
+    --text: #f3f4f6;
+    --muted: #9ca3af;
+    --good: #34d399;
+    --warn: #fbbf24;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .shell {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .hud {
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: 6px 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-size: 13px;
+  }
+  .hud-stats {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    font-weight: 600;
+  }
+  .stat { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); white-space: nowrap; }
+  .stat strong { color: var(--accent); font-variant-numeric: tabular-nums; }
+  .stat.best strong { color: var(--warn); }
+  .stat.time strong { color: #f8fafc; }
+  .stat.ammo strong { color: var(--warn); }
+  .stat.hp strong { color: var(--danger); }
+  .stat.acc strong { color: var(--good); }
+  .hud-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .hud-btn {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px 9px;
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .hud-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .hud-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .stage {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .board-wrap {
+    position: relative;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 800 / 440;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 800 / 440;
+    background: #0b1019;
+    border: 2px solid #334155;
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    display: block;
+    cursor: crosshair;
+    touch-action: none;
+  }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(15, 20, 28, 0.84);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .overlay.hidden { display: none; }
+  .dialog {
+    text-align: center;
+    padding: 20px 26px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    max-width: 420px;
+    width: 100%;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  }
+  .dialog h2 { font-size: 23px; margin-bottom: 8px; color: #f87171; }
+  .dialog.paused h2 { color: var(--warn); }
+  .dialog.done h2 { color: var(--accent); }
+  .dialog p { font-size: 13px; color: var(--muted); line-height: 1.55; margin-bottom: 12px; }
+  .dialog-keys {
+    display: inline-block;
+    font-size: 12px;
+    color: var(--text);
+    background: #0f172a;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 12px;
+    margin-bottom: 14px;
+    line-height: 1.55;
+  }
+  .btn-primary {
+    background: #ef4444;
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    padding: 9px 24px;
+    font-weight: 700;
+    font-size: 14px;
+    cursor: pointer;
+    transition: filter 0.15s;
+  }
+  .btn-primary:hover { filter: brightness(1.1); }
+  @media (max-width: 720px) {
+    .board-wrap { width: 100%; height: auto; }
+    .shell { padding: 6px 8px; gap: 6px; }
+    .hud { padding: 5px 8px; font-size: 12px; }
+    .hud-stats { gap: 6px 10px; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="hud">
+    <div class="hud-stats">
+      <span class="stat">分數 <strong id="scoreVal">0</strong></span>
+      <span class="stat best">最高 <strong id="bestVal">0</strong></span>
+      <span class="stat time">剩餘 <strong id="timeVal">60s</strong></span>
+      <span class="stat ammo">彈藥 <strong id="ammoVal">12/12</strong></span>
+      <span class="stat hp">護甲 <strong id="hpVal">4</strong></span>
+      <span class="stat acc">命中 <strong id="accVal">100%</strong></span>
+    </div>
+    <div class="hud-actions">
+      <button type="button" class="hud-btn" id="coverBtn">掩體 [S]</button>
+      <button type="button" class="hud-btn" id="reloadBtn">換彈 [E]</button>
+      <button type="button" class="hud-btn" id="muteBtn" aria-label="切換音效">🔊</button>
+      <button type="button" class="hud-btn" id="pauseBtn">暫停</button>
+      <button type="button" class="hud-btn" id="restartBtn">↻ 重新開始</button>
+    </div>
+  </header>
+  <main class="stage">
+    <div class="board-wrap">
+      <canvas id="gameCanvas" width="800" height="440" aria-label="暗影特勤靶場突擊遊戲畫布"></canvas>
+      <div id="overlay" class="overlay">
+        <div id="dialog" class="dialog">
+          <h2 id="overlayTitle">暗影特勤：靶場突擊</h2>
+          <p id="overlayDesc">60 秒限時戰術靶場挑戰！擊中紅靶軀幹 +100、爆頭 +250、無人機 +350；注意避開藍綠「友善」標靶，並在敵火雷射倒數前搶先擊倒或蹲下閃避！</p>
+          <div class="dialog-keys">滑鼠瞄準＋左鍵射擊 ｜ [E]/[F]/右鍵：換彈<br>[空白鍵]/[S]/[↓]：蹲下掩體閃避 ｜ [A]/[D]：左右換位 ｜ [R]：重開</div>
+          <div><button type="button" class="btn-primary" id="startBtn">開始任務</button></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // Sandbox-safe storage wrapper
+  const memStore = Object.create(null);
+  const KEY_BEST = 'igamer_ai_tactical_range_best';
+  const KEY_MUTE = 'igamer_ai_tactical_range_mute';
+  function safeGet(key, fallback = '0') {
+    try {
+      const v = localStorage.getItem(key);
+      return v !== null ? v : (memStore[key] ?? fallback);
+    } catch (_) {
+      return memStore[key] ?? fallback;
+    }
+  }
+  function safeSet(key, val) {
+    const s = String(val);
+    memStore[key] = s;
+    try { localStorage.setItem(key, s); } catch (_) {}
+  }
+
+  let audioCtx = null;
+  let muted = safeGet(KEY_MUTE, '0') === '1';
+  function unlockAudio() {
+    try {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+    } catch (_) {}
+  }
+  function playTone(freq, endFreq, dur, type = 'sawtooth', vol = 0.05) {
+    if (muted || !audioCtx) return;
+    try {
+      const t = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      if (endFreq !== freq) osc.frequency.exponentialRampToValueAtTime(Math.max(30, endFreq), t + dur);
+      gain.gain.setValueAtTime(vol, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + dur);
+    } catch (_) {}
+  }
+
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width;
+  const H = canvas.height;
+
+  const scoreEl = document.getElementById('scoreVal');
+  const bestEl = document.getElementById('bestVal');
+  const timeEl = document.getElementById('timeVal');
+  const ammoEl = document.getElementById('ammoVal');
+  const hpEl = document.getElementById('hpVal');
+  const accEl = document.getElementById('accVal');
+  const coverBtn = document.getElementById('coverBtn');
+  const reloadBtn = document.getElementById('reloadBtn');
+  const muteBtn = document.getElementById('muteBtn');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const restartBtn = document.getElementById('restartBtn');
+  const overlayEl = document.getElementById('overlay');
+  const dialogEl = document.getElementById('dialog');
+  const overlayTitleEl = document.getElementById('overlayTitle');
+  const overlayDescEl = document.getElementById('overlayDesc');
+  const startBtn = document.getElementById('startBtn');
+
+  const PREVENT_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', ' ']);
+  const pressedKeys = new Set();
+
+  const ROUND_SECONDS = 60;
+  const MAX_AMMO = 12;
+  const RELOAD_TIME = 1.15;
+  const MAX_ARMOR = 4;
+
+  // 3 tactical lanes x depth slots
+  const SLOT_DEFS = [
+    { x: 145, y: 270, scale: 1.0, lane: 0 },
+    { x: 280, y: 245, scale: 0.88, lane: 0 },
+    { x: 400, y: 225, scale: 0.82, lane: 1 },
+    { x: 520, y: 245, scale: 0.88, lane: 2 },
+    { x: 655, y: 270, scale: 1.0, lane: 2 },
+    { x: 215, y: 315, scale: 1.08, lane: 0 },
+    { x: 400, y: 300, scale: 1.05, lane: 1 },
+    { x: 585, y: 315, scale: 1.08, lane: 2 },
+  ];
+  const LANE_X = [175, 400, 625];
+
+  let mode = 'ready';
+  let score = 0;
+  let best = Number(safeGet(KEY_BEST, '0')) || 0;
+  let timeLeft = ROUND_SECONDS;
+  let ammo = MAX_AMMO;
+  let armor = MAX_ARMOR;
+  let shots = 0;
+  let hits = 0;
+  let headshots = 0;
+  let streak = 0;
+  let reloadTimer = 0;
+  let coverToggle = false;
+  let inCover = false;
+  let playerLane = 1; // 0 left, 1 center, 2 right
+  let playerViewX = 0;
+  let hurtFlash = 0;
+  let muzzleFlash = 0;
+  let recoilOffset = 0;
+  let spawnTimer = 0.7;
+  let droneTimer = 6.5;
+  let lastTime = 0;
+  let crosshair = { x: W / 2, y: H / 2 };
+
+  let targets = [];
+  let impacts = [];
+  let floaters = [];
+
+  function updateMuteUI() {
+    muteBtn.textContent = muted ? '🔇' : '🔊';
+  }
+  updateMuteUI();
+  bestEl.textContent = best;
+
+  function syncHUD() {
+    scoreEl.textContent = score;
+    if (score > best) {
+      best = score;
+      bestEl.textContent = best;
+      safeSet(KEY_BEST, best);
+    }
+    timeEl.textContent = `${Math.ceil(timeLeft)}s`;
+    ammoEl.textContent = reloadTimer > 0 ? '換彈中' : `${ammo}/${MAX_AMMO}`;
+    hpEl.textContent = armor;
+    const acc = shots > 0 ? Math.round((hits / shots) * 100) : 100;
+    accEl.textContent = `${acc}%`;
+  }
+
+  function setOverlay(visible, stateClass = '', title = '', desc = '', btnText = '開始任務') {
+    overlayEl.classList.toggle('hidden', !visible);
+    dialogEl.className = stateClass ? `dialog ${stateClass}` : 'dialog';
+    if (title) overlayTitleEl.textContent = title;
+    if (desc) overlayDescEl.textContent = desc;
+    if (btnText) startBtn.textContent = btnText;
+  }
+
+  function addFloater(x, y, text, color = '#fbbf24') {
+    floaters.push({ x, y, text, color, life: 0.9, maxLife: 0.9 });
+  }
+
+  function startReload() {
+    if (mode !== 'playing' || reloadTimer > 0 || ammo >= MAX_AMMO) return;
+    reloadTimer = RELOAD_TIME;
+    playTone(300, 140, 0.14, 'triangle', 0.05);
+    syncHUD();
+  }
+
+  function spawnTarget() {
+    const used = new Set(targets.filter((t) => t.kind !== 'drone').map((t) => t.slotIdx));
+    const free = [];
+    for (let i = 0; i < SLOT_DEFS.length; i++) {
+      if (!used.has(i)) free.push(i);
+    }
+    if (free.length === 0) return;
+    const slotIdx = free[Math.floor(Math.random() * free.length)];
+    const slot = SLOT_DEFS[slotIdx];
+    const roll = Math.random();
+    let kind = 'hostile';
+    if (roll < 0.18) kind = 'civilian';
+    else if (roll < 0.48) kind = 'threat';
+
+    const elapsed = ROUND_SECONDS - timeLeft;
+    const life = kind === 'threat' ? Math.max(2.5, 3.8 - elapsed * 0.015)
+      : kind === 'civilian' ? 2.4
+      : Math.max(2.0, 3.4 - elapsed * 0.015);
+
+    targets.push({
+      kind,
+      slotIdx,
+      lane: slot.lane,
+      x: slot.x,
+      y: slot.y,
+      scale: slot.scale,
+      life,
+      maxLife: life,
+      pop: 0,
+      threatTimer: kind === 'threat' ? Math.max(1.8, 2.7 - elapsed * 0.01) : 99,
+      hit: false,
+      downTimer: 0,
+    });
+  }
+
+  function spawnDrone() {
+    const fromLeft = Math.random() < 0.5;
+    targets.push({
+      kind: 'drone',
+      slotIdx: -1,
+      lane: 1,
+      x: fromLeft ? -36 : W + 36,
+      y: 95 + Math.random() * 85,
+      vx: fromLeft ? (145 + Math.random() * 55) : -(145 + Math.random() * 55),
+      scale: 1,
+      life: 7,
+      maxLife: 7,
+      pop: 1,
+      threatTimer: 99,
+      hit: false,
+      downTimer: 0,
+      bob: Math.random() * 6,
+    });
+  }
+
+  function finishGame(reasonTitle) {
+    mode = 'gameover';
+    const acc = shots > 0 ? Math.round((hits / shots) * 100) : 0;
+    syncHUD();
+    setOverlay(
+      true,
+      'done',
+      reasonTitle,
+      `得分：${score}（最高 ${best}）｜ 命中率：${acc}% ｜ 爆頭：${headshots} 次`,
+      '再次突擊'
+    );
+  }
+
+  function resetGame() {
+    score = 0;
+    timeLeft = ROUND_SECONDS;
+    ammo = MAX_AMMO;
+    armor = MAX_ARMOR;
+    shots = 0;
+    hits = 0;
+    headshots = 0;
+    streak = 0;
+    reloadTimer = 0;
+    coverToggle = false;
+    inCover = false;
+    playerLane = 1;
+    playerViewX = 0;
+    hurtFlash = 0;
+    muzzleFlash = 0;
+    recoilOffset = 0;
+    spawnTimer = 0.55;
+    droneTimer = 5.5;
+    targets = [];
+    impacts = [];
+    floaters = [];
+    pressedKeys.clear();
+    mode = 'playing';
+    spawnTarget();
+    spawnTarget();
+    syncHUD();
+    setOverlay(false);
+    pauseBtn.textContent = '暫停';
+    window.focus();
+  }
+
+  function togglePause() {
+    if (mode === 'playing') {
+      mode = 'paused';
+      pressedKeys.clear();
+      pauseBtn.textContent = '繼續';
+      setOverlay(true, 'paused', '任務暫停中', '點擊繼續或按 [P] 返回靶場。', '繼續任務');
+    } else if (mode === 'paused') {
+      mode = 'playing';
+      pauseBtn.textContent = '暫停';
+      setOverlay(false);
+      window.focus();
+    }
+  }
+
+  function pauseForBlur() {
+    pressedKeys.clear();
+    coverToggle = false;
+    if (mode === 'playing') {
+      mode = 'paused';
+      pauseBtn.textContent = '繼續';
+      setOverlay(true, 'paused', '任務暫停中', '視窗失焦自動暫停，點擊繼續。', '繼續任務');
+    }
+  }
+
+  function getCanvasPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (e.clientX - rect.left) * (W / rect.width),
+      y: (e.clientY - rect.top) * (H / rect.height),
+    };
+  }
+
+  function getTargetGeometry(t) {
+    if (t.kind === 'drone') {
+      return {
+        isDrone: true,
+        cx: t.x - playerViewX * 0.25,
+        cy: t.y,
+        r: 22,
+      };
+    }
+    const popH = Math.sin(Math.min(1, t.pop) * Math.PI * 0.5);
+    const baseY = t.y;
+    const bodyW = 46 * t.scale;
+    const bodyH = 62 * t.scale * popH;
+    const headR = 13 * t.scale;
+    const bx = t.x - playerViewX * (0.45 * t.scale);
+    const bodyTop = baseY - bodyH;
+    const headY = bodyTop - headR * 0.85;
+    return {
+      isDrone: false,
+      bx,
+      baseY,
+      bodyW,
+      bodyH,
+      bodyTop,
+      headX: bx,
+      headY,
+      headR,
+      visible: popH > 0.35,
+    };
+  }
+
+  function fireAt(mx, my) {
+    if (mode !== 'playing') return;
+    if (inCover) {
+      addFloater(mx, my - 12, '掩體中無法射擊', '#9ca3af');
+      return;
+    }
+    if (reloadTimer > 0) {
+      playTone(150, 120, 0.05, 'square', 0.025);
+      return;
+    }
+    if (ammo <= 0) {
+      startReload();
+      return;
+    }
+
+    ammo -= 1;
+    shots += 1;
+    muzzleFlash = 0.09;
+    recoilOffset = 6;
+    playTone(420, 95, 0.1, 'sawtooth', 0.065);
+
+    let hitAny = false;
+    // Iterate front-to-back (higher scale first)
+    const sorted = [...targets].sort((a, b) => (b.kind === 'drone' ? 2 : b.scale) - (a.kind === 'drone' ? 2 : a.scale));
+    for (const t of sorted) {
+      if (t.hit) continue;
+      const g = getTargetGeometry(t);
+      if (g.isDrone) {
+        if (Math.hypot(mx - g.cx, my - g.cy) <= g.r + 6) {
+          t.hit = true;
+          t.downTimer = 0.15;
+          hitAny = true;
+          hits += 1;
+          streak += 1;
+          const pts = 350 + Math.min(200, streak * 25);
+          score += pts;
+          addFloater(g.cx, g.cy - 18, `無人機 +${pts}`, '#34d399');
+          impacts.push({ x: mx, y: my, color: '#34d399', life: 0.35 });
+          playTone(680, 960, 0.12, 'triangle', 0.06);
+          break;
+        }
+      } else if (g.visible) {
+        const hitHead = Math.hypot(mx - g.headX, my - g.headY) <= g.headR + 4;
+        const hitBody = Math.abs(mx - g.bx) <= g.bodyW / 2 + 3 && my >= g.bodyTop && my <= g.baseY;
+        if (hitHead || hitBody) {
+          t.hit = true;
+          t.downTimer = 0.2;
+          hitAny = true;
+          if (t.kind === 'civilian') {
+            streak = 0;
+            score = Math.max(0, score - 300);
+            addFloater(g.bx, g.headY - 12, '誤傷友善 -300', '#ef4444');
+            impacts.push({ x: mx, y: my, color: '#ef4444', life: 0.45 });
+            playTone(180, 75, 0.26, 'sawtooth', 0.08);
+          } else {
+            hits += 1;
+            streak += 1;
+            const bonus = Math.min(150, streak * 15);
+            if (hitHead) {
+              headshots += 1;
+              const pts = (t.kind === 'threat' ? 300 : 250) + bonus;
+              score += pts;
+              addFloater(g.bx, g.headY - 14, `爆頭 +${pts}`, '#fbbf24');
+              playTone(880, 1280, 0.1, 'triangle', 0.06);
+            } else {
+              const pts = (t.kind === 'threat' ? 140 : 100) + bonus;
+              score += pts;
+              addFloater(g.bx, g.bodyTop - 10, `命中 +${pts}`, '#38bdf8');
+              playTone(540, 720, 0.07, 'triangle', 0.045);
+            }
+            impacts.push({ x: mx, y: my, color: hitHead ? '#fbbf24' : '#38bdf8', life: 0.35 });
+          }
+          break;
+        }
+      }
+    }
+
+    if (!hitAny) {
+      streak = 0;
+      impacts.push({ x: mx, y: my, color: '#9ca3af', life: 0.28 });
+    }
+    if (ammo === 0) {
+      reloadTimer = RELOAD_TIME;
+    }
+    syncHUD();
+  }
+
+  window.addEventListener('pointerdown', () => {
+    unlockAudio();
+    window.focus();
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    crosshair = getCanvasPos(e);
+  });
+  canvas.addEventListener('pointerdown', (e) => {
+    const pos = getCanvasPos(e);
+    crosshair = pos;
+    if (e.button === 2) {
+      startReload();
+      return;
+    }
+    if (mode === 'playing') fireAt(pos.x, pos.y);
+  });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  window.addEventListener('blur', pauseForBlur);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pauseForBlur();
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (PREVENT_KEYS.has(e.key) || PREVENT_KEYS.has(e.code)) {
+      e.preventDefault();
+    }
+    unlockAudio();
+    const code = e.code || e.key;
+    pressedKeys.add(code);
+    if (code === 'KeyR') {
+      resetGame();
+    } else if (code === 'KeyP') {
+      if (mode === 'playing' || mode === 'paused') togglePause();
+    } else if (code === 'KeyE' || code === 'KeyF') {
+      startReload();
+    } else if (code === 'KeyA' || code === 'ArrowLeft') {
+      if (mode === 'playing') playerLane = Math.max(0, playerLane - 1);
+    } else if (code === 'KeyD' || code === 'ArrowRight') {
+      if (mode === 'playing') playerLane = Math.min(2, playerLane + 1);
+    } else if ((code === 'Space' || code === 'Enter') && mode !== 'playing') {
+      if (mode === 'paused') togglePause();
+      else resetGame();
+    }
+  });
+  window.addEventListener('keyup', (e) => {
+    pressedKeys.delete(e.code || e.key);
+  });
+
+  coverBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    coverToggle = true;
+  });
+  coverBtn.addEventListener('pointerup', () => { coverToggle = false; });
+  coverBtn.addEventListener('pointerleave', () => { coverToggle = false; });
+  reloadBtn.addEventListener('click', () => { startReload(); window.focus(); });
+  muteBtn.addEventListener('click', () => {
+    unlockAudio();
+    muted = !muted;
+    safeSet(KEY_MUTE, muted ? '1' : '0');
+    updateMuteUI();
+    window.focus();
+  });
+  pauseBtn.addEventListener('click', togglePause);
+  restartBtn.addEventListener('click', resetGame);
+  startBtn.addEventListener('click', () => {
+    unlockAudio();
+    if (mode === 'paused') togglePause();
+    else resetGame();
+  });
+
+  function update(dt) {
+    if (mode !== 'playing') return;
+
+    timeLeft = Math.max(0, timeLeft - dt);
+    if (timeLeft <= 0) {
+      finishGame('限時挑戰完成');
+      return;
+    }
+
+    inCover = coverToggle || pressedKeys.has('Space') || pressedKeys.has(' ') || pressedKeys.has('KeyS') || pressedKeys.has('ArrowDown');
+
+    const desiredViewX = (playerLane - 1) * 58;
+    playerViewX += (desiredViewX - playerViewX) * Math.min(1, dt * 10);
+
+    if (hurtFlash > 0) hurtFlash = Math.max(0, hurtFlash - dt);
+    if (muzzleFlash > 0) muzzleFlash = Math.max(0, muzzleFlash - dt);
+    if (recoilOffset > 0) recoilOffset = Math.max(0, recoilOffset - dt * 32);
+
+    if (reloadTimer > 0) {
+      reloadTimer -= dt;
+      if (reloadTimer <= 0) {
+        reloadTimer = 0;
+        ammo = MAX_AMMO;
+        playTone(620, 880, 0.08, 'triangle', 0.04);
+      }
+    }
+
+    spawnTimer -= dt;
+    const elapsed = ROUND_SECONDS - timeLeft;
+    const maxActive = elapsed > 35 ? 4 : elapsed > 18 ? 3 : 2;
+    const activeNonDrone = targets.filter((t) => t.kind !== 'drone' && !t.hit).length;
+    if (spawnTimer <= 0 && activeNonDrone < maxActive) {
+      spawnTarget();
+      spawnTimer = Math.max(0.65, 1.35 - elapsed * 0.012);
+    }
+
+    droneTimer -= dt;
+    if (droneTimer <= 0) {
+      spawnDrone();
+      droneTimer = 8 + Math.random() * 5;
+    }
+
+    for (let i = targets.length - 1; i >= 0; i--) {
+      const t = targets[i];
+      if (t.hit) {
+        t.downTimer -= dt;
+        t.pop = Math.max(0, t.pop - dt * 5);
+        if (t.downTimer <= 0) targets.splice(i, 1);
+        continue;
+      }
+      if (t.kind === 'drone') {
+        t.bob += dt * 4.5;
+        t.x += t.vx * dt;
+        t.y += Math.sin(t.bob) * 28 * dt;
+        if (t.x < -70 || t.x > W + 70) targets.splice(i, 1);
+        continue;
+      }
+
+      t.pop = Math.min(1, t.pop + dt * 5.2);
+      t.life -= dt;
+      if (t.kind === 'threat') {
+        t.threatTimer -= dt;
+        if (t.threatTimer <= 0) {
+          // Threat fires at player!
+          const sameLane = t.lane === playerLane;
+          if (!inCover && sameLane) {
+            armor -= 1;
+            streak = 0;
+            hurtFlash = 0.45;
+            addFloater(W / 2, H / 2 - 40, '被敵火命中 -1 護甲', '#ef4444');
+            playTone(130, 45, 0.28, 'sawtooth', 0.09);
+            if (armor <= 0) {
+              armor = 0;
+              finishGame('護甲耗盡：任務失敗');
+              return;
+            }
+          } else {
+            addFloater(t.x, t.y - 45, inCover ? '掩體格擋！' : '走位閃避！', '#34d399');
+            playTone(420, 620, 0.09, 'sine', 0.04);
+          }
+          t.threatTimer = 2.4;
+          t.life = Math.min(t.life, 0.45);
+        }
+      }
+      if (t.life <= 0) {
+        targets.splice(i, 1);
+      }
+    }
+
+    for (let i = impacts.length - 1; i >= 0; i--) {
+      impacts[i].life -= dt;
+      if (impacts[i].life <= 0) impacts.splice(i, 1);
+    }
+    for (let i = floaters.length - 1; i >= 0; i--) {
+      floaters[i].y -= 30 * dt;
+      floaters[i].life -= dt;
+      if (floaters[i].life <= 0) floaters.splice(i, 1);
+    }
+
+    syncHUD();
+  }
+
+  function drawRangeBackground() {
+    // Ceiling & walls
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, '#0a0f18');
+    grad.addColorStop(0.62, '#141e2e');
+    grad.addColorStop(1, '#090d14');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Overhead tactical lights
+    for (const lx of [160, 400, 640]) {
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+      ctx.fillRect(lx - 45, 0, 90, 6);
+      const glow = ctx.createRadialGradient(lx, 6, 4, lx, 110, 150);
+      glow.addColorStop(0, 'rgba(56, 189, 248, 0.12)');
+      glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(lx - 150, 0, 300, 260);
+    }
+
+    // Back wall perspective lines
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.12)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(60 - playerViewX * 0.25, 58, W - 120, 165);
+    ctx.beginPath();
+    ctx.moveTo(0, 325);
+    ctx.lineTo(W, 325);
+    ctx.stroke();
+
+    // Floor lanes
+    for (let i = 1; i <= 2; i++) {
+      const lx = i * (W / 3);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.setLineDash([8, 8]);
+      ctx.beginPath();
+      ctx.moveTo(lx - playerViewX * 0.3, 223);
+      ctx.lineTo(lx - playerViewX * 0.65, H);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  function draw() {
+    drawRangeBackground();
+
+    // Active lane highlight
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.05)';
+    ctx.fillRect(playerLane * (W / 3), 224, W / 3, H - 224);
+
+    // Draw targets back-to-front
+    const sorted = [...targets].sort((a, b) => a.scale - b.scale);
+    for (const t of sorted) {
+      const g = getTargetGeometry(t);
+      if (g.isDrone) {
+        ctx.save();
+        ctx.translate(g.cx, g.cy);
+        ctx.strokeStyle = '#34d399';
+        ctx.fillStyle = '#0f172a';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 17, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#34d399';
+        ctx.beginPath();
+        ctx.arc(0, 0, 6, 0, Math.PI * 2);
+        ctx.fill();
+        // Rotors
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-26, -6); ctx.lineTo(-14, -6);
+        ctx.moveTo(14, -6); ctx.lineTo(26, -6);
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      }
+
+      if (t.pop <= 0.05) continue;
+      ctx.save();
+      const bodyCol = t.kind === 'civilian' ? '#0ea5e9' : t.kind === 'threat' ? '#dc2626' : '#f97316';
+      const strokeCol = t.kind === 'civilian' ? '#34d399' : '#1f2937';
+
+      // Stand pole
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(g.bx - 3, g.baseY, 6, 22);
+
+      // Torso
+      ctx.fillStyle = bodyCol;
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 2;
+      ctx.fillRect(g.bx - g.bodyW / 2, g.bodyTop, g.bodyW, g.bodyH);
+      ctx.strokeRect(g.bx - g.bodyW / 2, g.bodyTop, g.bodyW, g.bodyH);
+
+      // Bullseye / label on torso
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = `bold ${Math.max(10, Math.round(12 * t.scale))}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      if (t.kind === 'civilian') {
+        ctx.fillText('友善', g.bx, g.bodyTop + g.bodyH * 0.5);
+      } else {
+        ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(g.bx, g.bodyTop + g.bodyH * 0.42, 11 * t.scale, 0, Math.PI * 2);
+        ctx.stroke();
+        if (t.kind === 'threat') {
+          ctx.fillStyle = '#fef08a';
+          ctx.fillText('!', g.bx, g.bodyTop + g.bodyH * 0.42 + 1);
+        }
+      }
+
+      // Head
+      ctx.fillStyle = bodyCol;
+      ctx.beginPath();
+      ctx.arc(g.headX, g.headY, g.headR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Threat countdown laser ring
+      if (t.kind === 'threat' && !t.hit) {
+        const ratio = Math.max(0, t.threatTimer / 2.6);
+        ctx.strokeStyle = t.lane === playerLane ? '#ef4444' : '#fbbf24';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(g.headX, g.headY, g.headR + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
+        ctx.stroke();
+        if (t.lane === playerLane && t.threatTimer < 1.1) {
+          ctx.strokeStyle = 'rgba(239, 68, 68, 0.55)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(g.headX, g.headY);
+          ctx.lineTo(W / 2, H - 10);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Foreground concrete tactical cover barricades
+    const coverRise = inCover ? 98 : 0;
+    const coverY = H - 62 - coverRise;
+    ctx.fillStyle = '#1e293b';
+    ctx.strokeStyle = inCover ? '#34d399' : '#475569';
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(0, coverY, W, H - coverY);
+    ctx.beginPath();
+    ctx.moveTo(0, coverY);
+    ctx.lineTo(W, coverY);
+    ctx.stroke();
+
+    // Cover hazard stripe
+    ctx.fillStyle = inCover ? 'rgba(52, 211, 153, 0.22)' : 'rgba(251, 191, 36, 0.14)';
+    ctx.fillRect(0, coverY + 4, W, 6);
+
+    // Lane indicator inside cover
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.textAlign = 'center';
+    const laneNames = ['左掩體', '中掩體', '右掩體'];
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = i === playerLane ? '#38bdf8' : '#64748b';
+      ctx.fillText(laneNames[i], LANE_X[i], coverY + 26);
+    }
+    if (inCover) {
+      ctx.fillStyle = '#34d399';
+      ctx.font = 'bold 18px sans-serif';
+      ctx.fillText('掩體防禦中（放開 [S]/[空白鍵] 探頭射擊）', W / 2, coverY + 62);
+    }
+
+    // Impact markers
+    for (const im of impacts) {
+      ctx.globalAlpha = Math.max(0, im.life / 0.4);
+      ctx.strokeStyle = im.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(im.x, im.y, 7 + (1 - im.life / 0.4) * 10, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // Floaters
+    for (const f of floaters) {
+      ctx.globalAlpha = Math.max(0, f.life / f.maxLife);
+      ctx.fillStyle = f.color;
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(f.text, f.x, f.y);
+    }
+    ctx.globalAlpha = 1;
+
+    // Hurt / muzzle flashes
+    if (hurtFlash > 0) {
+      ctx.fillStyle = `rgba(239, 68, 68, ${hurtFlash * 0.45})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    if (muzzleFlash > 0) {
+      ctx.fillStyle = `rgba(251, 191, 36, ${muzzleFlash * 1.4})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // Ammo pips bottom-left
+    const pipStartX = 18;
+    const pipY = H - 20;
+    for (let i = 0; i < MAX_AMMO; i++) {
+      ctx.fillStyle = i < ammo ? '#fbbf24' : '#334155';
+      ctx.fillRect(pipStartX + i * 10, pipY, 6, 12);
+    }
+
+    // Tactical Crosshair
+    if (mode === 'playing' && !inCover) {
+      const cx = crosshair.x;
+      const cy = crosshair.y - recoilOffset;
+      ctx.save();
+      ctx.translate(cx, cy);
+      if (reloadTimer > 0) {
+        const prog = 1 - reloadTimer / RELOAD_TIME;
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, 18, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
+        ctx.stroke();
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('換彈', 0, 32);
+      } else {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.moveTo(-19, 0); ctx.lineTo(-7, 0);
+        ctx.moveTo(7, 0); ctx.lineTo(19, 0);
+        ctx.moveTo(0, -19); ctx.lineTo(0, -7);
+        ctx.moveTo(0, 7); ctx.lineTo(0, 19);
+        ctx.stroke();
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(0, 0, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function loop(ts) {
+    const dt = lastTime ? Math.min(0.05, (ts - lastTime) / 1000) : 0;
+    lastTime = ts;
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  syncHUD();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

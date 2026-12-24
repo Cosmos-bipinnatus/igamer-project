@@ -120,6 +120,213 @@
         "author": "i-Gamer Team",
         "notes": ""
       }
+    },
+    {
+      "slug": "oss_snake",
+      "title": "經典貪食蛇",
+      "en_title": "Classic Snake",
+      "category": "休閒趣味",
+      "rating_level": 0,
+      "rating_label": "0+ 普通級",
+      "rating_desc": "經典休閒遊戲，適合所有年齡層遊玩。",
+      "score": 4.7,
+      "players": "單人挑戰",
+      "tags": "貪食蛇,經典,街機,反應力",
+      "description": "改編自經典開源 HTML5 貪食蛇！操控貪食蛇吃下能量蘋果不斷變長，挑戰連續加速與最高分數紀錄，小心別撞到牆壁或自己的身體！",
+      "controls_type": "SINGLE_WASD",
+      "cover_gradient": "linear-gradient(135deg, #059669, #0f766e)",
+      "game_file": "oss_snake.html",
+      "provenance": {
+        "origin": "open_source_adapted",
+        "license": "MIT",
+        "source_url": "https://github.com/JDStraughan/html5-snake",
+        "author": "Jason D. Straughan",
+        "notes": "移除外部相依與淺色樣式，改為 i-Gamer 深色主題、500px iframe 零捲軸自適應畫布、沙盒安全儲存、防捲頁與失焦暫停"
+      }
+    },
+    {
+      "slug": "oss_tetris",
+      "title": "經典俄羅斯方塊",
+      "en_title": "Classic Tetris",
+      "category": "動腦益智",
+      "rating_level": 0,
+      "rating_label": "0+ 普通級",
+      "rating_desc": "經典休閒遊戲，適合所有年齡層遊玩。",
+      "score": 4.9,
+      "players": "單人挑戰",
+      "tags": "俄羅斯方塊,經典,益智,消除",
+      "description": "改編自 Jake Gordon 經典開源 JavaScript Tetris（16-bit 位元遮罩七種方塊旋轉架構），支援下一個方塊預覽、落點陰影、硬降與消行計分！",
+      "controls_type": "SINGLE_WASD",
+      "cover_gradient": "linear-gradient(135deg, #2563eb, #7c3aed)",
+      "game_file": "oss_tetris.html",
+      "provenance": {
+        "origin": "open_source_adapted",
+        "license": "MIT",
+        "source_url": "https://github.com/jakesgordon/javascript-tetris",
+        "author": "Jake Gordon",
+        "notes": "移除 stats.js 與外部相依，保留 16-bit 位元遮罩方塊與 4-bag 隨機機制，改為深色主題、單檔自包含 Canvas、沙盒安全儲存與防卡鍵暫停"
+      }
+    },
+    {
+      "slug": "oss_minesweeper",
+      "title": "經典踩地雷",
+      "en_title": "Classic Minesweeper",
+      "category": "動腦益智",
+      "rating_level": 0,
+      "rating_label": "0+ 普通級",
+      "rating_desc": "經典休閒遊戲，適合所有年齡層遊玩。",
+      "score": 4.6,
+      "players": "單人益智",
+      "tags": "踩地雷,益智,邏輯推理,經典",
+      "description": "改編自開源純 JS HTML5 Canvas 踩地雷！提供初級／中級／高級三種盤面、首步必安全、空白區連鎖展開、右鍵插旗與鍵盤輔助控制。",
+      "controls_type": "SINGLE_WASD",
+      "cover_gradient": "linear-gradient(135deg, #0284c7, #334155)",
+      "game_file": "oss_minesweeper.html",
+      "provenance": {
+        "origin": "open_source_adapted",
+        "license": "MIT",
+        "source_url": "https://github.com/aymanbagabas/jsminesweeper",
+        "author": "Ayman Bagabas",
+        "notes": "整併為單檔 UTF-8 HTML5 Canvas 版本，移除外部相依、改為深色主題與 500px iframe 零捲軸佈局，支援難度切換、鍵鼠雙控與沙盒安全最佳秒數儲存"
+      }
+    },
+    {
+      "slug": "oss_asteroids",
+      "title": "小行星射擊",
+      "en_title": "HTML5 Asteroids",
+      "category": "射擊遊戲",
+      "rating_level": 6,
+      "rating_label": "6+ 保護級",
+      "rating_desc": "本遊戲無不良內容，適合 6 歲以上兒童與全齡玩家遊玩，建議注意遊玩時間。",
+      "score": 4.8,
+      "players": "單人街機",
+      "tags": "小行星,射擊,太空,經典街機",
+      "description": "改編自 Doug McInnes 經典開源 HTML5-Asteroids！駕駛向量太空船旋轉、推進與發射雷射，擊碎不斷分裂的隕石群，挑戰無限波次高分！",
+      "controls_type": "SINGLE_WASD",
+      "cover_gradient": "linear-gradient(135deg, #0f172a, #0ea5e9)",
+      "game_file": "oss_asteroids.html",
+      "provenance": {
+        "origin": "open_source_adapted",
+        "license": "MIT",
+        "source_url": "https://github.com/dmcinnes/HTML5-Asteroids",
+        "author": "Doug McInnes",
+        "notes": "移除 jQuery 與外部 WAV/JS 資源，改為純 Vanilla JS 單檔與 Web Audio API 合成音效、深色霓虹向量風格、500px iframe 自適應、沙盒安全儲存與防卡鍵機制"
+      }
+    },
+    {
+      "slug": "ai_neon_shooter",
+      "title": "星際霓虹戰機",
+      "en_title": "Neon Starfighter",
+      "category": "射擊遊戲",
+      "rating_level": 12,
+      "rating_label": "12+ 輔12級",
+      "rating_desc": "本遊戲包含太空科幻射擊與密集彈幕閃光特效，12 歲以下兒童建議由家長陪同遊玩。",
+      "score": 4.8,
+      "players": "單人街機",
+      "tags": "射擊,彈幕,太空戰機,霓虹,Boss",
+      "description": "駕駛霓虹星際戰機在深空戰場迎擊多波次敵機編隊！靈活走位閃避彈幕、累積連擊倍率、善用能量護盾與強化道具，擊破巨型 Boss 艦艇刷新高分！",
+      "controls_type": "SINGLE_WASD",
+      "cover_gradient": "linear-gradient(135deg, #0ea5e9, #7c3aed)",
+      "game_file": "ai_neon_shooter.html",
+      "provenance": {
+        "origin": "ai_generated",
+        "license": "MIT",
+        "source_url": "",
+        "author": "i-Gamer AI Studio",
+        "notes": ""
+      }
+    },
+    {
+      "slug": "ai_tactical_range",
+      "title": "暗影特勤：靶場突擊",
+      "en_title": "Shadow Ops Range",
+      "category": "射擊遊戲",
+      "rating_level": 18,
+      "rating_label": "18+ 限制級",
+      "rating_desc": "警告：本遊戲包含擬真戰術槍械靶場射擊與敵火反擊緊張情節，未滿 18 歲之未成年人禁止遊玩。",
+      "score": 4.7,
+      "players": "單人戰術挑戰",
+      "tags": "戰術射擊,靶場,瞄準,換彈,掩體閃避",
+      "description": "60 秒限時戰術靶場突擊！滑鼠精準瞄準擊倒彈出式敵方戰術標靶與高價值目標，搭配鍵盤快速換彈與掩體閃避敵火反擊，避開友善靶並衝刺最高命中率與分數！",
+      "controls_type": "SINGLE_WASD",
+      "cover_gradient": "linear-gradient(135deg, #991b1b, #1e293b)",
+      "game_file": "ai_tactical_range.html",
+      "provenance": {
+        "origin": "ai_generated",
+        "license": "MIT",
+        "source_url": "",
+        "author": "i-Gamer AI Studio",
+        "notes": ""
+      }
+    },
+    {
+      "slug": "ai_memory_matrix",
+      "title": "賽博記憶矩陣",
+      "en_title": "Cyber Memory Matrix",
+      "category": "動腦益智",
+      "rating_level": 0,
+      "rating_label": "0+ 普通級",
+      "rating_desc": "經典記憶與邏輯訓練益智遊戲，適合所有年齡層遊玩。",
+      "score": 4.7,
+      "players": "單人益智",
+      "tags": "記憶力,益智,矩陣,霓虹,腦力訓練",
+      "description": "在賽博霓虹矩陣中鍛鍊瞬間記憶！觀察亮起的光點順序與空間位置，逐步挑戰從 3×3 擴展至 6×6 的高難度矩陣，完整支援鍵盤方向鍵選格確認與滑鼠點擊雙操作！",
+      "controls_type": "SINGLE_WASD",
+      "cover_gradient": "linear-gradient(135deg, #06b6d4, #3b82f6)",
+      "game_file": "ai_memory_matrix.html",
+      "provenance": {
+        "origin": "ai_generated",
+        "license": "MIT",
+        "source_url": "",
+        "author": "i-Gamer AI Studio",
+        "notes": ""
+      }
+    },
+    {
+      "slug": "ai_dual_pong",
+      "title": "霓虹雙人桌球對決",
+      "en_title": "Neon Dual Pong",
+      "category": "雙人同樂",
+      "rating_level": 0,
+      "rating_label": "0+ 普通級",
+      "rating_desc": "雙人同樂桌球對戰遊戲，適合所有年齡層與朋友同樂。",
+      "score": 4.8,
+      "players": "2P 雙人對戰 (單機共用鍵盤)",
+      "tags": "雙人對戰,桌球,霓虹,街機,單機雙人",
+      "description": "經典單機雙人桌球霓虹進化版！1P 使用 W/S、2P 使用 ↑/↓ 展開高速對決，支援切球旋轉角度、多拍連擊球速加速、發球倒數與先得 7 分制勝！",
+      "controls_type": "DUAL_KEYBOARD",
+      "cover_gradient": "linear-gradient(135deg, #ec4899, #0ea5e9)",
+      "game_file": "ai_dual_pong.html",
+      "provenance": {
+        "origin": "ai_generated",
+        "license": "MIT",
+        "source_url": "",
+        "author": "i-Gamer AI Studio",
+        "notes": ""
+      }
+    },
+    {
+      "slug": "ai_brick_breaker",
+      "title": "星環打磚塊",
+      "en_title": "Orbital Brick Breaker",
+      "category": "休閒趣味",
+      "rating_level": 6,
+      "rating_label": "6+ 保護級",
+      "rating_desc": "本遊戲無不良內容，適合 6 歲以上兒童與全齡玩家遊玩，建議注意遊玩時間。",
+      "score": 4.8,
+      "players": "單人闖關",
+      "tags": "打磚塊,彈球,道具,多關卡,街機",
+      "description": "霓虹星環主題多關卡打磚塊！操控能量擋板反彈光球擊碎裝甲磚與星核爆破磚，接取寬板、多球分裂與防護底盾等掉落道具，累積連擊倍率勇闖多道星環關卡！",
+      "controls_type": "SINGLE_WASD",
+      "cover_gradient": "linear-gradient(135deg, #f59e0b, #0ea5e9)",
+      "game_file": "ai_brick_breaker.html",
+      "provenance": {
+        "origin": "ai_generated",
+        "license": "MIT",
+        "source_url": "",
+        "author": "i-Gamer AI Studio",
+        "notes": ""
+      }
     }
   ]
 }
